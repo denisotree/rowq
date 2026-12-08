@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-08
+
 ### Changed
 
 - The bundled DuckDB (1.20001.0) is updated to 2.0.1, now with the ICU extension.
@@ -17,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A cell holding text like `<r>abc</r>` no longer corrupts the exported `.xlsx`
   (rust_xlsxwriter 0.105).
-- A formula nested hundreds of levels deep is refused with a message; it used to crash rowq.
+- A formula with more than 1000 operators in one chain or 200 nested parentheses is refused
+  with a message; one several times longer used to crash rowq.
 
 ### Docs
 
@@ -1595,7 +1598,8 @@ versions follow 1.{update}.{patch}: a feature update raises the middle number, a
 - Non-English keyboard remapping
 - Three binary aliases: `tuitab`, `ttab`, `tt`
 
-[Unreleased]: https://github.com/denisotree/rowq/compare/v1.0.4...HEAD
+[Unreleased]: https://github.com/denisotree/rowq/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/denisotree/rowq/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/denisotree/rowq/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/denisotree/rowq/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/denisotree/rowq/compare/v1.0.1...v1.0.2
