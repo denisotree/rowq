@@ -548,9 +548,8 @@ pub struct SheetStack {
     swap_root: PathBuf,
     /// Maps sheet stack index → path of its serialized DataFrame swap file.
     swapped: HashMap<usize, PathBuf>,
-    /// Frames of this many bytes or more stay in memory: writing one out takes as much
-    /// memory again on the way — Polars serialises through a buffer — and seconds per
-    /// gigabyte each way, so it would raise the peak it is there to lower.
+    /// Frames of this many bytes or more stay in memory: writing one out and reading it
+    /// back takes seconds per gigabyte each way.
     keep_from: u64,
 }
 
@@ -706,8 +705,8 @@ mod swap_tests {
         Sheet::new("t".into(), crate::data::io::wrap_polars_df(pdf).unwrap())
     }
 
-    /// Writing a large frame out takes as much memory again on the way and seconds per
-    /// gigabyte each way, so it stays where it is; a small one still goes to disk.
+    /// Writing a large frame out takes seconds per gigabyte each way, so it stays where it
+    /// is; a small one still goes to disk.
     #[test]
     fn a_frame_past_the_threshold_stays_in_memory() {
         let mut stack = SheetStack::new(sheet_of(1000));

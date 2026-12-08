@@ -10,11 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The bundled DuckDB (1.20001.0) is updated to 2.0.1, now with the ICU extension.
+- Sheets under the open one are written to their temporary files without bincode, which is
+  unmaintained.
 
 ### Fixed
 
 - A cell holding text like `<r>abc</r>` no longer corrupts the exported `.xlsx`
   (rust_xlsxwriter 0.105).
+- A formula nested hundreds of levels deep is refused with a message; it used to crash rowq.
 
 ### Docs
 

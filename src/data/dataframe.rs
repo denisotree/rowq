@@ -11,6 +11,8 @@ use unicode_width::UnicodeWidthStr;
 /// Columnar in-memory data store powered by Polars.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct DataFrame {
+    /// Skipped by serde: `crate::data::swap` writes it on its own.
+    #[serde(skip)]
     pub df: polars::prelude::DataFrame,
     pub columns: Vec<ColumnMeta>,
     /// Mapping from display position → physical row index (enables sort/filter without moving data)

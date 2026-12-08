@@ -1,5 +1,6 @@
 /target
 /tmp
+/.tmp
 .DS_Store
 *.DS_Store
 row_vals_debug.txt
