@@ -67,6 +67,29 @@ fn a_column_with_one_word_in_it_stays_text() {
     assert_eq!(df.format_display(2, 0), "many");
 }
 
+/// Text that looks like the XML of a rich string is still text; written unescaped, it made
+/// a file Excel called corrupt (fixed in rust_xlsxwriter 0.105).
+#[test]
+fn text_that_looks_like_rich_string_xml_stays_text() {
+    let df = round_trip(
+        "rich",
+        "label,n\n<r>abc</r>,1\n<r><t>x</t></r>,2\nplain,3\n",
+    );
+    let cells: Vec<String> = (0..3)
+        .map(|r| {
+            df.df
+                .column("label")
+                .unwrap()
+                .str()
+                .unwrap()
+                .get(r)
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(cells, ["<r>abc</r>", "<r><t>x</t></r>", "plain"]);
+}
+
 #[test]
 fn an_empty_cell_is_missing_rather_than_text() {
     let df = round_trip("blank", "qty,note\n1,a\n,b\n3,c\n");
