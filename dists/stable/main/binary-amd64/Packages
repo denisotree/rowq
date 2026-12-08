@@ -1,0 +1,78 @@
+Package: rowq
+Architecture: amd64
+Version: 1.0.3-1
+Priority: optional
+Section: utils
+Maintainer: denisotree <denisotree@users.noreply.github.com>
+Installed-Size: 138922
+Depends: libc6 (>= 2.34), libstdc++6 (>= 12)
+Filename: pool/main/r/rowq/rowq_1.0.3-1_amd64.deb
+Size: 31107976
+MD5sum: 9784edb35f3d74680e00f370e2447e26
+SHA1: ac1507e33c0337d339b26bb6500493c6ac2370b0
+SHA256: 148a7d891a2a7951ea8c6119fe32f19893e85c458cefb59759b67e97856f77c7
+SHA512: 53e3aefccc10c945821749b1adc1893e674844a84e7def175b11f6ddf6f512b4d2544e472ab07b17642d19a78537b456b8b0672fe314d65649188845d40ac6c0
+Homepage: https://rowq.dev
+Description: Query rows in tables, documents and databases from the terminal — CSV, JSON,
+ YAML, TOML, Parquet, Excel, SQLite, DuckDB — with an MCP server that lets AI
+ assistants compute over the same files
+ A fast, keyboard-driven terminal viewer for tables, documents and databases,
+ with an MCP server that lets AI assistants compute over the same files. Reads
+ CSV, TSV, JSON, JSONL, YAML, TOML, Markdown, Parquet, Arrow, Excel, SQLite and
+ DuckDB. Filtering, sorting, pivot tables, joins, computed columns, statistics
+ and charts. JSON, YAML and TOML open as a table over the parsed document, so
+ nested data can be browsed, edited and converted between formats. rowq
+ continues tuitab, which stays at 0.11.3 and installs side by side with it.
+
+Package: rowq
+Architecture: amd64
+Version: 1.0.4-1
+Priority: optional
+Section: utils
+Maintainer: denisotree <denisotree@users.noreply.github.com>
+Installed-Size: 138957
+Depends: libc6 (>= 2.34), libstdc++6 (>= 12)
+Filename: pool/main/r/rowq/rowq_1.0.4-1_amd64.deb
+Size: 31146624
+MD5sum: 11995570bceeb72846fe937661f7a6a8
+SHA1: 5bf2c6ba4ae39252215b98dffc2da72a144f811d
+SHA256: d53694f574767986129f8c549e38ab153035d7008b51142fa038fc22619d57d7
+SHA512: 0c4fd1cf404c01f7ca0cc781b2ce08abe443cb95bcbbdcafb0042c9d80c75abc8a3826f71481419e114f225e38efaab107ab20100ccf7aac22ecbe8c8107c447
+Homepage: https://rowq.dev
+Description: Query rows in tables, documents and databases from the terminal — CSV, JSON,
+ YAML, TOML, Parquet, Excel, SQLite, DuckDB — with an MCP server that lets AI
+ assistants compute over the same files
+ A fast, keyboard-driven terminal viewer for tables, documents and databases,
+ with an MCP server that lets AI assistants compute over the same files. Reads
+ CSV, TSV, JSON, JSONL, YAML, TOML, Markdown, Parquet, Arrow, Excel, SQLite and
+ DuckDB. Filtering, sorting, pivot tables, joins, computed columns, statistics
+ and charts. JSON, YAML and TOML open as a table over the parsed document, so
+ nested data can be browsed, edited and converted between formats. rowq
+ continues tuitab, which stays at 0.11.3 and installs side by side with it.
+
+Package: rowq
+Architecture: amd64
+Version: 1.0.5-1
+Priority: optional
+Section: utils
+Maintainer: denisotree <denisotree@users.noreply.github.com>
+Installed-Size: 138820
+Depends: libc6 (>= 2.34), libstdc++6 (>= 12)
+Filename: pool/main/r/rowq/rowq_1.0.5-1_amd64.deb
+Size: 31255172
+MD5sum: 0ab0ad524c8b23666e591d77f7ec10e6
+SHA1: f7a12f6eaf3e7960a6789aaea6910ab8643a5afa
+SHA256: 1d8464474384e0657e4f407276eed9c287a986929198f4fbf2b8fab089a4605c
+SHA512: 666bbab79fd5a152549aa0a1a0f96664646ca33fda3cb741e035bad17187f09629ca4686fe7706ce32532c1880aec3992e9004a42d9fe5d820e0eb1a39579765
+Homepage: https://rowq.dev
+Description: Query rows in tables, documents and databases from the terminal — CSV, JSON,
+ YAML, TOML, Parquet, Excel, SQLite, DuckDB — with an MCP server that lets AI
+ assistants compute over the same files
+ A fast, keyboard-driven terminal viewer for tables, documents and databases,
+ with an MCP server that lets AI assistants compute over the same files. Reads
+ CSV, TSV, JSON, JSONL, YAML, TOML, Markdown, Parquet, Arrow, Excel, SQLite and
+ DuckDB. Filtering, sorting, pivot tables, joins, computed columns, statistics
+ and charts. JSON, YAML and TOML open as a table over the parsed document, so
+ nested data can be browsed, edited and converted between formats. rowq
+ continues tuitab, which stays at 0.11.4 and installs side by side with it.
+
