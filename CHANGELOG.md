@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The bundled DuckDB (1.20001.0) is updated to 2.0.1, now with the ICU extension.
+
 ### Docs
 
 - tuitab, which rowq continues, is now frozen at 0.11.4.
