@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- calamine 0.38 → 0.40 for RUSTSEC-2026-0628: a crafted `.xls` or `.xlsb` file could
+  crash rowq or use up the memory.
+- serde_json 1.0.154 → 1.0.157 for RUSTSEC-2026-0649, -0650 and -0659, among them a stack
+  overflow on crafted JSON.
+- url 2.5.8 → 2.5.9 for RUSTSEC-2026-0592 (stack overflow on nested `blob:` URLs). Linked
+  through polars; rowq makes no network requests.
+- anyhow, event-listener, lru, memmap2, rustix and tokio are updated past their
+  soundness advisories.
+
 ## [1.0.3] - 2026-11-17
 
 ### Changed
