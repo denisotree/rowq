@@ -39,7 +39,8 @@ reads or writes outside what the user asked for.
 ## Dependencies
 
 Security advisories for dependencies are tracked automatically via
-[`cargo audit`](https://github.com/rustsec/rustsec) in CI. You can run it locally:
+[`cargo audit`](https://github.com/rustsec/rustsec) in CI and once a week. You can run it
+locally:
 
 ```sh
 cargo install cargo-audit
