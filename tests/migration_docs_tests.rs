@@ -33,7 +33,7 @@ fn the_notes_do_not_untap_the_old_tap() {
     }
 }
 
-/// tuitab stays available at 0.11.3 as its own product, so the notes describe rowq as
+/// tuitab stays available at 0.11.4 as its own product, so the notes describe rowq as
 /// something installed next to it, not over it.
 #[test]
 fn the_notes_install_rowq_beside_tuitab() {
@@ -92,7 +92,7 @@ fn rowq_packages_do_not_replace_tuitab() {
 /// version, not an earlier one.
 #[test]
 fn the_notes_name_the_frozen_tuitab_release() {
-    const FROZEN: &str = "0.11.3";
+    const FROZEN: &str = "0.11.4";
     for path in [
         "README.md",
         "docs/en/README.md",
@@ -107,7 +107,7 @@ fn the_notes_name_the_frozen_tuitab_release() {
             text.contains(FROZEN),
             "{path} does not name tuitab {FROZEN}"
         );
-        for old in ["0.11.1", "0.11.2"] {
+        for old in ["0.11.1", "0.11.2", "0.11.3"] {
             assert!(!text.contains(old), "{path} still names tuitab {old}");
         }
     }
