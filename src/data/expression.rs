@@ -62,7 +62,7 @@ pub enum Expr {
         left: Box<Expr>,
         right: Box<Expr>,
     },
-    /// A built-in function call, e.g. `upper(name)` or `round(price, 2)`.
+    /// A built-in function call, e.g. `len(name)` or `round(price, 2)`.
     FunctionCall { name: String, args: Vec<Expr> },
     /// Ternary conditional: `if cond then then_branch else else_branch`.
     If {
@@ -465,6 +465,13 @@ impl Expr {
         let tokens = tokenize(input)?;
         if tokens.is_empty() {
             return Err("Empty expression".to_string());
+        }
+        if depth_of(&tokens) > MAX_DEPTH {
+            return Err(
+                "The expression is too deeply nested; split it into several columns, or \
+                 write a long chain of `or` as `in (…)`"
+                    .to_string(),
+            );
         }
         let mut parser = Parser { tokens, pos: 0 };
         let expr = parser.parse_expr()?;
@@ -1576,6 +1583,105 @@ pub(crate) fn parse_temporal(text: &str) -> Option<Value> {
         }
     }
     None
+}
+
+/// How deep a formula may nest. Parsing, evaluating and dropping one all recurse, and
+/// past the end of the stack the process dies instead of answering.
+const MAX_DEPTH: usize = 1000;
+
+/// What one parenthesis adds to [`depth_of`]: the parser goes through every level of
+/// precedence for it, where an operator costs a single node.
+const PAREN_DEPTH: usize = 5;
+
+/// The depth of the tree `tokens` parse into, found without recursion, with
+/// [`PAREN_DEPTH`] for each parenthesis on the way down.
+///
+/// A chain of one operator leans on itself, a level for each; its operands, like list
+/// items and arguments, lie side by side, and only the deepest of them counts.
+fn depth_of(tokens: &[Token]) -> usize {
+    /// Precedence levels, loosest first: or, and, not, comparison, `+ -`, `* /`, unary minus.
+    const UNARY: usize = 6;
+
+    /// What is open between two parentheses, since the last comma.
+    #[derive(Default)]
+    struct Level {
+        /// Operators in the current chain of each precedence, and its deepest operand.
+        chains: [(usize, usize); UNARY + 1],
+        /// The depth of the parenthesis just closed.
+        atom: usize,
+        /// The deepest list item or argument before the last comma.
+        items: usize,
+    }
+    impl Level {
+        /// Ends the chains of precedence `from` and tighter, and gives their depth.
+        fn close(&mut self, from: usize) -> usize {
+            self.chains[from..].iter_mut().rev().fold(
+                std::mem::take(&mut self.atom),
+                |depth, chain| {
+                    let (operators, deepest) = std::mem::take(chain);
+                    operators + deepest.max(depth)
+                },
+            )
+        }
+        fn finish(&mut self) -> usize {
+            self.items.max(self.close(0))
+        }
+    }
+
+    let mut outer: Vec<Level> = Vec::new();
+    let mut level = Level::default();
+    let mut after_operand = false;
+    for token in tokens {
+        let precedence = match token {
+            Token::Number(_) | Token::StringLit(_) | Token::Ident(_) => {
+                after_operand = true;
+                continue;
+            }
+            Token::LParen => {
+                outer.push(std::mem::take(&mut level));
+                after_operand = false;
+                continue;
+            }
+            Token::RParen => {
+                let depth = level.finish() + PAREN_DEPTH;
+                // One too many is the parser's to report.
+                level = outer.pop().unwrap_or_default();
+                level.atom = level.atom.max(depth);
+                after_operand = true;
+                continue;
+            }
+            Token::Comma => {
+                level.items = level.finish();
+                after_operand = false;
+                continue;
+            }
+            Token::Or => 0,
+            Token::And => 1,
+            Token::Not => 2,
+            Token::Plus => 4,
+            Token::Minus if after_operand => 4,
+            Token::Star | Token::Slash => 5,
+            Token::Minus => UNARY,
+            Token::Eq
+            | Token::NotEq
+            | Token::Lt
+            | Token::Gt
+            | Token::Leq
+            | Token::Geq
+            | Token::In => 3,
+        };
+        let operand = level.close(precedence + 1);
+        let (operators, deepest) = &mut level.chains[precedence];
+        *operators += 1;
+        *deepest = operand.max(*deepest);
+        after_operand = false;
+    }
+    // Parentheses left open still recurse before the parser finds the end missing.
+    while let Some(mut parent) = outer.pop() {
+        parent.atom = parent.atom.max(level.finish() + PAREN_DEPTH);
+        level = parent;
+    }
+    level.finish()
 }
 
 impl Parser {
@@ -3023,5 +3129,49 @@ mod tests {
         let (fast, slow) = shown_on_both_paths("date(from_epoch(t, \"ms\"))", &df, &lookup);
         assert_eq!(fast, ["2026-08-24", "2026-08-25"]);
         assert_eq!(slow, ["2026-08-24", "2026-08-25"]);
+    }
+
+    /// The formulas at the limit go through on the stack of the main thread; the ones
+    /// past it are refused instead of taking the process down.
+    #[test]
+    fn a_formula_too_deep_is_refused() {
+        let at_limit = |n: usize| {
+            let open = n / PAREN_DEPTH;
+            [
+                vec!["a"; n + 1].join(" + "),
+                format!("{}a{}", "(".repeat(open), ")".repeat(open)),
+                format!("{}a{}", "abs(".repeat(open), ")".repeat(open)),
+                format!("{}a{}", "if(a, 1, ".repeat(open), ")".repeat(open)),
+                format!("{}a", "not ".repeat(n)),
+                format!("{}a", "-".repeat(n)),
+            ]
+        };
+        std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn(move || {
+                let df = mock_df(vec![vec!["1".into()]], vec!["a"]);
+                for formula in at_limit(MAX_DEPTH) {
+                    let expr = Expr::parse(&formula).unwrap();
+                    expr.eval(0, &std::collections::HashMap::from([("a", 0)]), &df);
+                }
+                // Side by side is not deep.
+                let list = vec!["-1"; 10_000].join(", ");
+                assert!(Expr::parse(&format!("a in ({list})")).is_ok());
+                assert!(Expr::parse(&vec!["(a > 1)"; 900].join(" or ")).is_ok());
+                assert!(Expr::parse(&vec!["a * 2 > -1"; 900].join(" or ")).is_ok());
+                assert!(Expr::parse(&vec!["a * -2 / 3"; 900].join(" - ")).is_ok());
+
+                for formula in at_limit(MAX_DEPTH + PAREN_DEPTH)
+                    .into_iter()
+                    .chain(at_limit(1_000_000))
+                    .chain(["(".repeat(1_000_000)])
+                {
+                    let err = Expr::parse(&formula).unwrap_err();
+                    assert!(err.contains("too deeply nested"), "{err}");
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }
