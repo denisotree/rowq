@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bundled DuckDB (1.20001.0) is updated to 2.0.1, now with the ICU extension.
 
+### Fixed
+
+- A cell holding text like `<r>abc</r>` no longer corrupts the exported `.xlsx`
+  (rust_xlsxwriter 0.105).
+
 ### Docs
 
 - tuitab, which rowq continues, is now frozen at 0.11.4.
