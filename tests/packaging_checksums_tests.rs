@@ -49,3 +49,19 @@ fn every_checksum_is_a_placeholder_or_a_sha256() {
         }
     }
 }
+
+/// makepkg turns LTO on by default, and the C++ it makes GCC emit does not link with
+/// Rust's lld: the source package of 1.0.5-1 did not build.
+#[test]
+fn the_source_package_builds_without_makepkg_lto() {
+    assert!(read("packaging/aur/PKGBUILD").contains("\noptions=('!lto')\n"));
+    assert!(read("packaging/aur/.SRCINFO").contains("\n\toptions = !lto\n"));
+}
+
+/// A `check()` compiles the whole tree a second time for the tests CI already runs on
+/// Linux: it doubled every install, and with `--release` it linked 47 test binaries with
+/// thin LTO at once and ran a 20 GB Arch build out of memory.
+#[test]
+fn the_source_package_builds_once() {
+    assert!(!read("packaging/aur/PKGBUILD").contains("\ncheck() {"));
+}
