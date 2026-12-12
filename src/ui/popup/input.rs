@@ -1,14 +1,14 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::{Theme, Token};
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
     Frame,
 };
 
 pub fn render_input_popup(
+    theme: &Theme,
     frame: &mut Frame,
     title: &str,
     input: &crate::ui::text_input::TextInput,
@@ -21,16 +21,20 @@ pub fn render_input_popup(
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(T::PURPLE));
+        .style(theme.style(Token::UiPopup))
+        .border_style(theme.style(Token::PopupBorder));
 
     let mut lines = vec![Line::from(vec![
-        Span::styled("> ", Style::default().fg(T::YELLOW)),
+        Span::styled("> ", theme.style(Token::InputPrompt)),
         Span::raw(input.as_str()),
     ])];
 
     if let Some(err) = error_msg {
         lines.push(Line::from(""));
-        lines.push(Line::from(Span::styled(err, Style::default().fg(T::RED))));
+        lines.push(Line::from(Span::styled(
+            err,
+            theme.style(Token::PopupError),
+        )));
     }
 
     let paragraph = Paragraph::new(lines).block(block);

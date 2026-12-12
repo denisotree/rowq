@@ -1,13 +1,13 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     widgets::{Block, Borders, Clear, List, ListItem},
     Frame,
 };
 
 pub fn render_dedup_tiebreaker_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(50, 60, area);
     frame.render_widget(Clear, popup_area);
 
@@ -39,9 +39,9 @@ pub fn render_dedup_tiebreaker_popup(frame: &mut Frame, app: &crate::app::App, a
                 }
             };
             let text = format!("{}{}", prefix, label);
-            let mut style = Style::default().fg(T::FG);
+            let mut style = theme.style(Token::ListBase);
             if is_active {
-                style = style.bg(T::BG2);
+                style = style.patch(theme.style(Token::ListFocus));
             }
             ListItem::new(text).style(style)
         })
@@ -51,7 +51,8 @@ pub fn render_dedup_tiebreaker_popup(frame: &mut Frame, app: &crate::app::App, a
         Block::default()
             .title(" Smart dedup: pick tiebreaker (Enter to apply, Esc to cancel) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }

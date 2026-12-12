@@ -16,10 +16,9 @@
 //! | [`text_input`] | Reusable cursor-aware text field state (not a widget itself) |
 
 use crate::app::App;
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::types::AppMode;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout};
-use ratatui::style::Style;
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
@@ -37,8 +36,15 @@ pub mod popup;
 /// Top-level render function: dispatches to the appropriate sub-views based on app mode.
 /// Since Frequency table is now a regular Sheet on the stack, all modes route to table_view.
 pub fn render(frame: &mut Frame, app: &mut App) {
+    let theme = app.theme.clone();
+    frame.render_widget(
+        ratatui::widgets::Block::default().style(theme.style(Token::UiBase)),
+        frame.area(),
+    );
     match app.mode {
         AppMode::Normal
+        | AppMode::ThemeSelect
+        | AppMode::ThemeConfirm
         | AppMode::Searching
         | AppMode::SelectByRegex
         | AppMode::ExpressionInput
@@ -95,6 +101,41 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             table_view::render(frame, app, chunks[0]);
             status_bar::render(frame, app, chunks[1]);
 
+            if let Some(picker) = &app.theme_picker {
+                if app.mode == AppMode::ThemeConfirm {
+                    popup::render_theme_confirm_popup(
+                        &theme,
+                        frame,
+                        &theme.name,
+                        picker.save_error.as_deref(),
+                        frame.area(),
+                    );
+                } else {
+                    let items: Vec<_> = picker
+                        .choices
+                        .iter()
+                        .map(|choice| {
+                            (
+                                choice.label.clone(),
+                                choice
+                                    .path
+                                    .as_ref()
+                                    .map(|p| p.display().to_string())
+                                    .unwrap_or_else(|| "embedded default".into()),
+                            )
+                        })
+                        .collect();
+                    popup::render_choice_popup(
+                        &theme,
+                        frame,
+                        "Themes",
+                        &items,
+                        picker.index,
+                        frame.area(),
+                    );
+                }
+            }
+
             if app.mode == AppMode::Searching || app.mode == AppMode::DocSearching {
                 search_bar::render(frame, app);
             }
@@ -109,6 +150,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::Saving {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Save & Export (Enter to confirm, Esc to cancel)",
                     &app.save.input,
@@ -118,6 +160,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::RowForm {
                 popup::render_row_form_popup(
+                    &theme,
                     frame,
                     &app.row_form,
                     &app.stack.active().dataframe.columns,
@@ -126,6 +169,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::RenamingColumn {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Rename Column (Enter to confirm, Esc to cancel)",
                     &app.stack.active().rename_column_input,
@@ -135,6 +179,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::InsertingColumn {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Insert Empty Column (Enter to confirm, Esc to cancel)",
                     &app.stack.active().insert_column_input,
@@ -155,7 +200,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     "Bulk edit '{}' for {} rows — Enter to apply, Esc to cancel",
                     col_name, count
                 );
-                popup::render_input_popup(frame, &title, &s.edit_input, None, frame.area());
+                popup::render_input_popup(&theme, frame, &title, &s.edit_input, None, frame.area());
             }
             if app.mode == AppMode::ColReplacingFind {
                 let title = if app.col_op_literal {
@@ -164,6 +209,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     "Find (regexp) — Enter to continue, Esc to cancel"
                 };
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     title,
                     &app.stack.active().col_find_input,
@@ -178,6 +224,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     "Replace with (regexp) — Enter to apply, Esc to cancel"
                 };
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     title,
                     &app.stack.active().col_replace_input,
@@ -187,6 +234,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::ColSplitting {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Split by delimiter — Enter to apply, Esc to cancel",
                     &app.stack.active().col_split_input,
@@ -210,10 +258,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                 popup::render_partition_select_popup(frame, app, frame.area());
             }
             if app.mode == AppMode::ConfirmQuit {
-                popup::render_confirm_popup(frame, "Unsaved changes. Quit? (y/n)", frame.area());
+                popup::render_confirm_popup(
+                    &theme,
+                    frame,
+                    "Unsaved changes. Quit? (y/n)",
+                    frame.area(),
+                );
             }
             if app.mode == AppMode::Help {
-                popup::render_help_popup(frame, frame.area(), &mut app.help_scroll);
+                popup::render_help_popup(&theme, frame, frame.area(), &mut app.help_scroll);
             }
             let prefix = match app.mode {
                 AppMode::GPrefix => Some('g'),
@@ -223,7 +276,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                 _ => None,
             };
             if let Some(p) = prefix {
-                popup::render_prefix_popup(frame, chunks[0], p);
+                popup::render_prefix_popup(&theme, frame, chunks[0], p);
             }
 
             if app.mode == AppMode::TypeSelect {
@@ -235,6 +288,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::PivotTableInput {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Pivot Table: aggregation formula (Tab=autocomplete, ↑↓=history)",
                     &app.stack.active().pivot_input,
@@ -260,12 +314,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::JoinSelectLeftKeys {
                 popup::render_join_key_popup(
+                    &theme,
                     frame,
                     "LEFT key columns (Space toggle, a all, Enter next)",
                     &app.stack.active().dataframe.columns,
-                    &app.join.left_keys,
-                    &[],
-                    app.join.left_key_index,
+                    popup::JoinKeySelection {
+                        selected_keys: &app.join.left_keys,
+                        conflicts: &[],
+                        cursor_index: app.join.left_key_index,
+                    },
                     frame.area(),
                 );
             }
@@ -283,12 +340,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                         .map(|(_, rk)| rk.clone())
                         .collect();
                     popup::render_join_key_popup(
+                        &theme,
                         frame,
                         "RIGHT key columns (Space toggle, Enter apply)",
                         &right.columns,
-                        &app.join.right_keys,
-                        &conflicts,
-                        app.join.right_key_index,
+                        popup::JoinKeySelection {
+                            selected_keys: &app.join.right_keys,
+                            conflicts: &conflicts,
+                            cursor_index: app.join.right_key_index,
+                        },
                         frame.area(),
                     );
                 }
@@ -298,6 +358,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::QueryInput {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "jq query (e.g. .[] | select(.ok)) — Enter to run, Esc to cancel",
                     &app.stack.active().query_input,
@@ -307,6 +368,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::PathInput {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Go to path (e.g. servers[1].host) — Enter to jump, Esc to cancel",
                     &app.stack.active().path_input,
@@ -316,6 +378,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::TableNameInput {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Table name (Enter to confirm, Esc to cancel)",
                     &app.save.table_input,
@@ -334,6 +397,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     .map(|s| (s.label().to_string(), s.hint().to_string()))
                     .collect();
                 popup::render_choice_popup(
+                    &theme,
                     frame,
                     "Save this table as",
                     &items,
@@ -347,6 +411,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
                     .map(|f| (f.name().to_string(), String::new()))
                     .collect();
                 popup::render_choice_popup(
+                    &theme,
                     frame,
                     "Open as",
                     &items,
@@ -356,6 +421,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             }
             if app.mode == AppMode::SelectRandomInput {
                 popup::render_input_popup(
+                    &theme,
                     frame,
                     "Random select: enter N rows (Enter to apply, Esc to cancel)",
                     &app.stack.active().select_count_input,
@@ -373,7 +439,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             let s_idx = (app.spinner_tick as usize) % spinner.len();
             let loading = Paragraph::new(format!("{} {}", spinner[s_idx], loading_text))
                 .alignment(Alignment::Center)
-                .style(Style::default().fg(T::YELLOW).bg(T::BG0));
+                .style(theme.style(Token::UiLoading));
             frame.render_widget(loading, frame.area());
         }
         AppMode::Chart => {

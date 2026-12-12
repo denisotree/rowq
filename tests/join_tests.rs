@@ -369,7 +369,8 @@ fn diff_through_the_wizard_reports_the_counts() {
 #[test]
 fn diff_rows_are_drawn_in_their_status_colours() {
     use ratatui::{backend::TestBackend, style::Color, Terminal};
-    use rowq::theme::EverforestTheme as T;
+    use rowq::theme::Token;
+    let theme = rowq::theme::Theme::default();
 
     let mut app = diff_through_the_wizard();
     let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
@@ -392,17 +393,29 @@ fn diff_rows_are_drawn_in_their_status_colours() {
     };
 
     let fg = |text: &str| find(text).fg.unwrap_or(Color::Reset);
-    assert_eq!(fg("Dmitry"), T::RED, "a removed row is red");
-    assert_eq!(fg("Elena"), T::GREEN, "an added row is green");
-    assert_eq!(fg("Clara"), T::YELLOW, "a changed row is yellow");
+    assert_eq!(
+        fg("Dmitry"),
+        theme.style(Token::DiffRemoved).fg.unwrap(),
+        "a removed row is red"
+    );
+    assert_eq!(
+        fg("Elena"),
+        theme.style(Token::DiffAdded).fg.unwrap(),
+        "an added row is green"
+    );
+    assert_eq!(
+        fg("Clara"),
+        theme.style(Token::DiffChanged).fg.unwrap(),
+        "a changed row is yellow"
+    );
     assert_eq!(
         find("300").bg,
-        Some(T::YELLOW),
+        Some(theme.style(Token::DiffChanged).fg.unwrap()),
         "the changed cell itself is marked"
     );
     assert_eq!(
         fg("Anna"),
-        T::BG_DIM,
+        theme.style(Token::TableRowCursor).fg.unwrap(),
         "the cursor row keeps the cursor style"
     );
 
@@ -603,4 +616,51 @@ fn join_from_a_browser_file_does_not_offer_the_file_itself() {
         })
         .collect();
     assert_eq!(offered, ["b.csv"]);
+}
+
+#[test]
+fn diff_tokens_and_marked_cursor_states_are_applied_to_rendered_cells() {
+    use ratatui::{backend::TestBackend, style::Color, Terminal};
+    use rowq::theme::Theme;
+
+    let mut app = diff_through_the_wizard();
+    let mut file: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../themes/tokyo-night.yaml")).unwrap();
+    file["styles"]["diff.removed"] = serde_yaml_ng::from_str("{ fg: '#123456' }").unwrap();
+    app.theme = Theme::from_yaml(&serde_yaml_ng::to_string(&file).unwrap()).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 20)).unwrap();
+    let find = |buffer: &ratatui::buffer::Buffer, text: &str| {
+        let cells = buffer.content();
+        let n = text.chars().count();
+        let at = cells
+            .windows(n)
+            .position(|w| w.iter().map(|c| c.symbol()).collect::<String>() == text)
+            .unwrap();
+        cells[at].clone()
+    };
+    terminal.draw(|f| rowq::ui::render(f, &mut app)).unwrap();
+    assert_eq!(
+        find(terminal.backend().buffer(), "Dmitry").fg,
+        Color::Rgb(0x12, 0x34, 0x56)
+    );
+    let sheet = app.stack.active_mut();
+    let name = sheet.dataframe.column_index("name").unwrap();
+    let clara = (0..sheet.dataframe.visible_row_count())
+        .find(|&r| DataFrame::anyvalue_to_string_fmt(&sheet.dataframe.get_val(r, name)) == "Clara")
+        .unwrap();
+    sheet
+        .dataframe
+        .selected_rows
+        .insert(sheet.dataframe.row_order[clara]);
+    terminal.draw(|f| rowq::ui::render(f, &mut app)).unwrap();
+    let changed_marked = find(terminal.backend().buffer(), "300");
+    assert_ne!(
+        changed_marked.fg, changed_marked.bg,
+        "marked changed cells must remain readable"
+    );
+    app.stack.active_mut().table_state.select(Some(clara));
+    terminal.draw(|f| rowq::ui::render(f, &mut app)).unwrap();
+    let cursor_row_cell = find(terminal.backend().buffer(), "300");
+    assert_eq!(cursor_row_cell.fg, Color::Rgb(0x16, 0x16, 0x1E));
+    assert_eq!(cursor_row_cell.bg, Color::Rgb(0xE0, 0xAF, 0x68));
 }

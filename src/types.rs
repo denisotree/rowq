@@ -4,6 +4,10 @@ use std::path::PathBuf;
 /// Application mode — determines which widgets are displayed and how input is handled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppMode {
+    /// Previewing external themes.
+    ThemeSelect,
+    /// Choosing whether a preview becomes the saved preference.
+    ThemeConfirm,
     /// Normal table browsing mode
     Normal,
     /// User is typing a search pattern (/)
@@ -121,6 +125,13 @@ pub enum SheetType {
 /// Semantic user action triggered by keyboard input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
+    OpenThemePicker,
+    ThemeNext,
+    ThemePrevious,
+    ApplyTheme,
+    SaveThemePreference,
+    BackToThemePicker,
+    CancelTheme,
     Quit,
     ConfirmQuitYes,
     ConfirmQuitNo,

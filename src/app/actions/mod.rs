@@ -12,4 +12,5 @@ pub(super) mod pivot;
 pub(super) mod row_form;
 pub(super) mod search;
 pub(super) mod selection;
+pub(super) mod theme;
 pub(super) mod type_select;

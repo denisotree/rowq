@@ -57,7 +57,8 @@ cat data.csv | rowq -t csv      # read from a pipe
   comparison of two tables, transpose, group by,
   deduplication, computed columns and window functions (rank, running total,
   lag/lead, share of a group) from an expression language with `and` / `or` / `not`.
-- **Clean, fast, type-aware** — Polars-backed engine, Everforest theme, undo/redo,
+- **Clean, fast, type-aware**: Polars-backed engine, embedded Everforest theme,
+  external YAML themes with live preview, undo/redo,
   currency / percentage / date column types.
 - **Build a database from nothing** — `rowq inventory.sqlite` on a file that does not
   exist opens a blank sheet. Add columns (`zi`), give them types (`t`), add rows (`o`,
@@ -378,6 +379,24 @@ for every command (column ops, clipboard, dedup, and more).
 
 > Non-QWERTY layouts (ЙЦУКЕН, QWERTZ, AZERTY) are transparently remapped, so the
 > hotkeys work regardless of your keyboard.
+
+---
+
+## Configuration
+
+### Themes
+
+rowq supports full UI theming.
+
+Press `zt` to open the Themes menu and preview available themes. Use arrows or
+`j`/`k` to cycle, then Enter to choose one. You can save it as your default or
+use it for the current session. Esc in the menu restores the previous theme.
+
+#### Custom themes
+
+Install custom YAML themes in `~/.config/rowq/themes/` to make them available in
+the menu. See the [theme guide](themes/README.md) for installing and creating
+themes, configuration options, and loading theme files directly.
 
 ---
 

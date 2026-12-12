@@ -9,6 +9,11 @@ All keys below are for **Normal mode** unless noted. Many commands act on the
 
 ## Navigation
 
+Press `zt` to preview external themes. Arrows or `j`/`k` cycle through the list,
+Enter opens "Save as default?": `y` saves the preference, `n`/Enter uses it for
+this session, and Esc returns to the picker. Esc in the picker restores the
+previous theme.
+
 | Key | Action |
 |-----|--------|
 | `h` `j` `k` `l` / arrows | Move cursor left / down / up / right |

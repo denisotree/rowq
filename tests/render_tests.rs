@@ -124,7 +124,9 @@ fn the_new_row_form_reaches_the_screen() {
 fn the_help_keeps_each_note_under_its_key() {
     let mut terminal = Terminal::new(TestBackend::new(100, 400)).unwrap();
     terminal
-        .draw(|f| rowq::ui::popup::render_help_popup(f, f.area(), &mut 0))
+        .draw(|f| {
+            rowq::ui::popup::render_help_popup(&rowq::theme::Theme::default(), f, f.area(), &mut 0)
+        })
         .unwrap();
     let cells: Vec<String> = terminal
         .backend()
@@ -206,4 +208,42 @@ fn the_help_scrolls_to_its_last_line() {
     );
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.mode, rowq::types::AppMode::Normal);
+}
+
+#[test]
+fn status_bar_keeps_one_row_and_leaves_an_unused_badge_at_terminal_default() {
+    use ratatui::style::Color;
+    use rowq::{theme::Token, types::Action};
+
+    // Match both the screenshot's shorter viewport and a taller terminal.
+    for (width, height) in [(86, 30), (100, 30), (86, 74)] {
+        let mut app = open(SAMPLE, "age");
+        app.handle_action(Action::OpenFrequencyTable);
+        app.handle_action(Action::OpenFrequencyTable);
+        assert!(app.stack.active().title.contains("Freq:"));
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| rowq::ui::render(f, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows: Vec<_> = buffer.content().chunks(width as usize).collect();
+        let text =
+            |cells: &[ratatui::buffer::Cell]| cells.iter().map(|c| c.symbol()).collect::<String>();
+        assert!(text(rows[height as usize - 1]).contains("NORMAL"));
+        assert!(text(rows[height as usize - 2]).contains('╰'));
+        assert_eq!(
+            rows.iter()
+                .filter(|row| text(row).contains("NORMAL"))
+                .count(),
+            1
+        );
+        assert!(rows[height as usize - 1].iter().any(|c| c.bg == Color::Reset),
+            "an unused badge must retain terminal-default cells so the status background does not extend into terminal padding");
+
+        // When the badge is in use, it still gets the theme's status background.
+        app.stack.active_mut().dataframe.selected_rows.insert(0);
+        terminal.draw(|f| rowq::ui::render(f, &mut app)).unwrap();
+        let last_row =
+            &terminal.backend().buffer().content()[(height as usize - 1) * width as usize..];
+        let badge = last_row.iter().find(|c| c.symbol() == "●").unwrap();
+        assert_eq!(Some(badge.bg), app.theme.style(Token::StatusBase).bg);
+    }
 }

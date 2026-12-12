@@ -1,8 +1,7 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     widgets::{Block, Borders, Clear, List, ListItem},
     Frame,
 };
@@ -17,6 +16,7 @@ use ratatui::{
 /// The table is not re-sorted either way: the order is used to compute the
 /// column and the answer comes back where the rows already are.
 pub fn render_window_order_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(56, 60, area);
     frame.render_widget(Clear, popup_area);
 
@@ -44,9 +44,9 @@ pub fn render_window_order_popup(frame: &mut Frame, app: &crate::app::App, area:
         .map(|(i, (label, hint))| {
             let active = i == app.window_fn.order_index;
             let text = format!("{}{:<24} {}", if active { "> " } else { "  " }, label, hint);
-            let mut style = Style::default().fg(T::FG);
+            let mut style = theme.style(Token::ListBase);
             if active {
-                style = style.bg(T::BG2);
+                style = style.patch(theme.style(Token::ListFocus));
             }
             ListItem::new(text).style(style)
         })
@@ -59,7 +59,8 @@ pub fn render_window_order_popup(frame: &mut Frame, app: &crate::app::App, area:
                 function
             ))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }

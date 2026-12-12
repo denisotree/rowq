@@ -1,0 +1,66 @@
+schema_version: 1
+name: Everforest Dark Medium
+variant: dark
+palette:
+  bg_dim: '#232A2E'
+  bg0: '#2D353B'
+  bg1: '#343F44'
+  bg2: '#3D484D'
+  bg3: '#475258'
+  bg4: '#4F585E'
+  fg: '#D3C6AA'
+  red: '#E67E80'
+  orange: '#E69875'
+  yellow: '#DBBC7F'
+  green: '#A7C080'
+  aqua: '#83C092'
+  blue: '#7FBBB3'
+  purple: '#D699B6'
+  grey0: '#7A8478'
+  grey1: '#859289'
+  grey2: '#9DA9A0'
+styles:
+  ui.base: {fg: fg, bg: bg0, modifiers: []}
+  ui.text.muted: {fg: grey1}
+  ui.accent: {fg: green}
+  ui.error: {fg: red}
+  ui.warning: {fg: yellow}
+  ui.success: {fg: green}
+  ui.border: {fg: grey0}
+  ui.selection: {bg: bg2, modifiers: []}
+  list.cursor: {fg: yellow}
+  ui.focus: {bg: bg2, modifiers: [bold]}
+  ui.loading: {fg: yellow, bg: bg0}
+  table.header: {fg: green, bg: bg3, modifiers: [bold]}
+  table.header.active: {fg: bg_dim, bg: aqua, modifiers: [bold]}
+  table.header.icon: {fg: bg3, bg: green, modifiers: [bold, italic]}
+  table.header.icon.active: {fg: bg_dim, bg: aqua, modifiers: [bold, italic]}
+  table.row.alternate: {bg: bg_dim}
+  table.row.marked: {fg: yellow, modifiers: [bold]}
+  table.row.cursor: {fg: bg_dim, bg: fg, modifiers: [bold]}
+  table.row.cursor.marked: {fg: bg_dim, bg: yellow, modifiers: [bold]}
+  table.cell.cursor: {fg: bg_dim, bg: aqua, modifiers: [bold]}
+  table.cell.cursor.marked: {fg: bg_dim, bg: orange, modifiers: [bold]}
+  table.cell.null: {fg: grey1, modifiers: [italic]}
+  table.footer: {fg: purple, bg: bg3, modifiers: [italic]}
+  diff.cell.changed: {fg: bg_dim, bg: yellow}
+  browser.directory: {fg: blue}
+  status.base: {fg: fg, bg: bg3}
+  status.mode: {fg: bg0, bg: green, modifiers: [bold]}
+  status.marked: {fg: yellow, modifiers: [bold]}
+  input.base: {fg: yellow, bg: bg1}
+  popup.border: {fg: purple}
+  help.border: {fg: aqua}
+  form.label.focused: {fg: yellow}
+  form.separator: {fg: bg2}
+  form.warning: {fg: orange, modifiers: [bold]}
+  sql.border: {fg: red}
+  sql.warning: {fg: red, modifiers: [bold]}
+  sql.hint: {fg: grey1, modifiers: [italic]}
+  sql.schema: {fg: purple}
+  chart.line: {fg: green}
+  chart.cursor: {fg: yellow}
+  chart.bar.value: {fg: bg0}
+  chart.bar.value.cursor: {fg: bg0, bg: yellow}
+charts:
+  series: [blue, green, yellow, orange, purple, aqua, red]

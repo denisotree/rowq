@@ -1,6 +1,5 @@
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
     Frame,
@@ -9,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app_state::RowFormState;
 use crate::data::column::ColumnMeta;
-use crate::theme::EverforestTheme as T;
+use crate::theme::{Theme, Token};
 use crate::ui::popup::centered_rect;
 
 /// The new-row form (`O`): one line per column, the focused field carrying the cursor.
@@ -18,6 +17,7 @@ use crate::ui::popup::centered_rect;
 /// the state: only the renderer knows how tall the popup came out, and a scroll offset
 /// stored alongside it would be a second copy of the same fact, one frame stale.
 pub fn render_row_form_popup(
+    theme: &Theme,
     frame: &mut Frame,
     state: &RowFormState,
     columns: &[ColumnMeta],
@@ -41,7 +41,8 @@ pub fn render_row_form_popup(
     let block = Block::default()
         .title(" New row (↑↓/Tab field, ←→ cursor, Enter insert, Esc cancel) ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(T::PURPLE));
+        .style(theme.style(Token::FormBase))
+        .border_style(theme.style(Token::FormBorder));
 
     // Two borders, and the last inner line is the hint or the error.
     let inner_h = popup_area.height.saturating_sub(2) as usize;
@@ -80,19 +81,19 @@ pub fn render_row_form_popup(
         let pad = name_w.saturating_sub(name.width());
 
         let label_style = if bad {
-            Style::default().fg(T::RED)
+            theme.style(Token::FormError)
         } else if focused {
-            Style::default().fg(T::YELLOW)
+            theme.style(Token::FormLabelFocused)
         } else {
-            Style::default().fg(T::FG)
+            theme.style(Token::FormLabel)
         };
         let value_style = if bad {
-            Style::default().fg(T::RED)
+            theme.style(Token::FormError)
         } else {
-            Style::default().fg(T::FG)
+            theme.style(Token::FormValue)
         };
         let line_style = if focused {
-            label_style.bg(T::BG2).add_modifier(Modifier::BOLD)
+            label_style.patch(theme.style(Token::FormFocus))
         } else {
             label_style
         };
@@ -101,7 +102,7 @@ pub fn render_row_form_popup(
             Span::styled(if focused { "> " } else { "  " }, line_style),
             Span::styled(format!("{} ", meta.col_type.icon()), line_style),
             Span::styled(format!("{}{} ", name, " ".repeat(pad)), line_style),
-            Span::styled("│ ", Style::default().fg(T::BG2)),
+            Span::styled("│ ", theme.style(Token::FormSeparator)),
             Span::styled(state.fields[i].as_str().to_string(), value_style),
         ]));
     }
@@ -119,20 +120,20 @@ pub fn render_row_form_popup(
                 "  {} of {} fields empty → NULL.  Enter again to insert.",
                 empty, n
             ),
-            Style::default().fg(T::ORANGE).add_modifier(Modifier::BOLD),
+            theme.style(Token::FormWarning),
         ))
     } else {
         match state.errors.get(state.focus).and_then(|e| e.as_ref()) {
             Some(err) => Line::from(Span::styled(
                 format!("  {}", err),
-                Style::default().fg(T::RED),
+                theme.style(Token::FormError),
             )),
             None => {
                 let hint = columns
                     .get(state.focus)
                     .map(|c| format!("  {} · {} — empty leaves NULL", c.name, c.col_type.name()))
                     .unwrap_or_default();
-                Line::from(Span::styled(hint, Style::default().fg(T::GREY1)))
+                Line::from(Span::styled(hint, theme.style(Token::FormHint)))
             }
         }
     };

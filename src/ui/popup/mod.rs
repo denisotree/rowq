@@ -21,9 +21,12 @@ pub use help::{render_help_popup, render_prefix_popup, Key, Section, SECTIONS};
 pub use input::render_input_popup;
 pub use join::{
     render_join_key_popup, render_join_overview_select_popup, render_join_source_popup,
-    render_join_type_popup,
+    render_join_type_popup, JoinKeySelection,
 };
-pub use misc::{render_chart_agg_popup, render_confirm_popup, render_copy_format_popup};
+pub use misc::{
+    render_chart_agg_popup, render_confirm_popup, render_copy_format_popup,
+    render_theme_confirm_popup,
+};
 pub use row_form::render_row_form_popup;
 pub use sql_confirm::render_sql_confirm;
 pub use type_select::{render_currency_popup, render_type_select_popup};

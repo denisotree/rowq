@@ -1,11 +1,12 @@
 use crate::app::App;
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use ratatui::layout::Rect;
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use ratatui::Frame;
 
 /// Render the JOIN file-path input bar near the bottom of the screen.
 pub fn render_join_path_bar(frame: &mut Frame, app: &App) {
+    let theme = &app.theme;
     let area = frame.area();
     let popup_area = Rect {
         x: 0,
@@ -15,12 +16,12 @@ pub fn render_join_path_bar(frame: &mut Frame, app: &App) {
     };
 
     let input = Paragraph::new(app.join.path_input.as_str().to_string())
-        .style(T::filter_input_style())
+        .style(theme.style(Token::InputBase))
         .block(
             Block::bordered()
                 .title(" Join with file (Tab=autocomplete, Enter=open, Esc=cancel) ")
                 .border_type(ratatui::widgets::BorderType::Rounded)
-                .border_style(T::separator_style()),
+                .border_style(theme.style(Token::InputBorder)),
         );
 
     frame.render_widget(Clear, popup_area);
@@ -32,6 +33,7 @@ pub fn render_join_path_bar(frame: &mut Frame, app: &App) {
 
 /// Render the search input as a floating popup near the bottom of the screen.
 pub fn render(frame: &mut Frame, app: &App) {
+    let theme = &app.theme;
     let area = frame.area();
 
     let popup_area = Rect {
@@ -50,12 +52,12 @@ pub fn render(frame: &mut Frame, app: &App) {
         .unwrap_or("?");
 
     let input = Paragraph::new(format!("/{}", sheet.search_input.as_str()))
-        .style(T::filter_input_style())
+        .style(theme.style(Token::InputBase))
         .block(
             Block::bordered()
                 .title(format!(" Search: {} ", col_name))
                 .border_type(BorderType::Rounded)
-                .border_style(T::separator_style()),
+                .border_style(theme.style(Token::InputBorder)),
         );
 
     frame.render_widget(Clear, popup_area);

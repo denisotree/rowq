@@ -35,6 +35,13 @@ enum Parity {
 /// Where a terminal action stands relative to the server.
 fn parity(action: &Action) -> Parity {
     match action {
+        Action::OpenThemePicker
+        | Action::ThemeNext
+        | Action::ThemePrevious
+        | Action::ApplyTheme
+        | Action::SaveThemePreference
+        | Action::BackToThemePicker
+        | Action::CancelTheme => Parity::UiOnly("application appearance"),
         Action::SearchInput(_)
         | Action::SearchBackspace
         | Action::SearchForwardDelete

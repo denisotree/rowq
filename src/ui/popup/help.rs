@@ -2,11 +2,10 @@
 //! drawn from, so a key added to the key layer cannot reach one and miss the other.
 //! `tests/keymap_tests.rs` checks the table against `handle_key_event`.
 
-use crate::theme::EverforestTheme as T;
+use crate::theme::{Theme, Token};
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
     Frame,
@@ -157,6 +156,7 @@ pub const SECTIONS: &[Section] = &[
             k(&["R"], "Reload from disk"),
             k(&["U"], "Undo"),
             k(&["Ctrl+R"], "Redo"),
+            k(&["zt"], "Themes"),
             k(&["?"], "This help"),
         ],
     },
@@ -184,7 +184,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 }
 
 /// The `?` popup's lines at `width` columns inside its border.
-fn help_lines(width: usize) -> Vec<Line<'static>> {
+fn help_lines(theme: &Theme, width: usize) -> Vec<Line<'static>> {
     let what_w = width.saturating_sub(KEY_W + 2).max(10);
     let mut out = Vec::new();
     for (i, section) in SECTIONS.iter().enumerate() {
@@ -193,7 +193,7 @@ fn help_lines(width: usize) -> Vec<Line<'static>> {
         }
         out.push(Line::from(Span::styled(
             format!("── {} ", section.title),
-            Style::default().fg(T::GREEN),
+            theme.style(Token::HelpHeading),
         )));
         for key in section.keys {
             let label = key.keys.join(" ");
@@ -211,11 +211,11 @@ fn help_lines(width: usize) -> Vec<Line<'static>> {
 
 /// Draw the `?` popup scrolled down `scroll` lines. The scroll is clamped to what
 /// the popup can show, and written back so the next key moves from there.
-pub fn render_help_popup(frame: &mut Frame, area: Rect, scroll: &mut u16) {
+pub fn render_help_popup(theme: &Theme, frame: &mut Frame, area: Rect, scroll: &mut u16) {
     let popup_area = centered_rect(70, 85, area);
     frame.render_widget(Clear, popup_area);
 
-    let lines = help_lines(popup_area.width.saturating_sub(2) as usize);
+    let lines = help_lines(theme, popup_area.width.saturating_sub(2) as usize);
     let shown = popup_area.height.saturating_sub(2) as usize;
     let last = lines.len().saturating_sub(shown);
     *scroll = (*scroll as usize).min(last) as u16;
@@ -232,7 +232,8 @@ pub fn render_help_popup(frame: &mut Frame, area: Rect, scroll: &mut u16) {
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(T::AQUA));
+        .style(theme.style(Token::HelpBase))
+        .border_style(theme.style(Token::HelpBorder));
     frame.render_widget(
         Paragraph::new(lines).block(block).scroll((*scroll, 0)),
         popup_area,
@@ -258,7 +259,7 @@ fn prefix_keys(prefix: char) -> Vec<(String, &'static str)> {
 
 /// The hint shown while a prefix waits for its second key: every key it takes, in
 /// a box above the status bar's right end, in as many columns as the height needs.
-pub fn render_prefix_popup(frame: &mut Frame, area: Rect, prefix: char) {
+pub fn render_prefix_popup(theme: &Theme, frame: &mut Frame, area: Rect, prefix: char) {
     let keys = prefix_keys(prefix);
     if keys.is_empty() || area.height < 3 {
         return;
@@ -310,6 +311,7 @@ pub fn render_prefix_popup(frame: &mut Frame, area: Rect, prefix: char) {
     let block = Block::default()
         .title(format!(" {prefix}… — Esc cancels "))
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(T::AQUA));
+        .style(theme.style(Token::HelpBase))
+        .border_style(theme.style(Token::HelpBorder));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }

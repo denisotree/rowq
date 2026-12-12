@@ -1,14 +1,14 @@
 use crate::app::App;
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::types::AppMode;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Clear, Paragraph};
 use ratatui::Frame;
 
 /// Render the bottom status bar with mode indicator, status message, and position info.
 pub fn render(frame: &mut Frame, app: &App, area: Rect) {
+    let theme = &app.theme;
     let sheet = app.stack.active();
     let df = &sheet.dataframe;
 
@@ -27,6 +27,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
 
     // ── Mode indicator ─────────────────────────────────────────────────────────
     let mode_text = match app.mode {
+        AppMode::ThemeSelect | AppMode::ThemeConfirm => " THEME  ",
         AppMode::Normal => " NORMAL ",
         AppMode::Searching => " SEARCH ",
         AppMode::SelectByRegex => " SELECT ",
@@ -77,7 +78,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     frame.render_widget(
-        Paragraph::new(mode_text).style(T::mode_indicator_style()),
+        Paragraph::new(mode_text).style(theme.style(Token::StatusMode)),
         chunks[0],
     );
 
@@ -142,7 +143,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     frame.render_widget(
-        Paragraph::new(final_status).style(T::status_bar_style()),
+        Paragraph::new(final_status).style(theme.style(Token::StatusBase)),
         chunks[1],
     );
 
@@ -150,13 +151,14 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     if sel_count > 0 {
         let sel_text = format!(" {}● ", sel_count);
         frame.render_widget(
-            Paragraph::new(Span::styled(
-                sel_text,
-                Style::default().fg(T::YELLOW).add_modifier(Modifier::BOLD),
-            ))
-            .style(T::status_bar_style()),
+            Paragraph::new(Span::styled(sel_text, theme.style(Token::StatusMarked)))
+                .style(theme.style(Token::StatusBase)),
             chunks[2],
         );
+    } else {
+        // The base theme fills the frame. Restore the unused badge to terminal
+        // defaults so terminals can keep bottom padding separate from this row.
+        frame.render_widget(Clear, chunks[2]);
     }
 
     // ── Cursor position ────────────────────────────────────────────────────────
@@ -166,7 +168,7 @@ pub fn render(frame: &mut Frame, app: &App, area: Rect) {
     let total_cols = df.col_count();
     let pos_text = format!(" row {}/{} col {}/{} ", row, total_rows, col, total_cols);
     frame.render_widget(
-        Paragraph::new(pos_text).style(T::status_bar_style()),
+        Paragraph::new(pos_text).style(theme.style(Token::StatusBase)),
         chunks[3],
     );
 }

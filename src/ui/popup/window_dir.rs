@@ -1,8 +1,7 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     widgets::{Block, Borders, Clear, List, ListItem},
     Frame,
 };
@@ -12,6 +11,7 @@ use ratatui::{
 /// Shown only for the functions where [`crate::data::window::WindowFn::uses_direction`]
 /// is true, so the other ten keep the two-step flow they had.
 pub fn render_window_dir_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(46, 22, area);
     frame.render_widget(Clear, popup_area);
 
@@ -28,9 +28,9 @@ pub fn render_window_dir_popup(frame: &mut Frame, app: &crate::app::App, area: R
     .map(|(label, hint, desc)| {
         let active = *desc == app.window_fn.desc;
         let text = format!("{}{:<14} {}", if active { "> " } else { "  " }, label, hint);
-        let mut style = Style::default().fg(T::FG);
+        let mut style = theme.style(Token::ListBase);
         if active {
-            style = style.bg(T::BG2);
+            style = style.patch(theme.style(Token::ListFocus));
         }
         ListItem::new(text).style(style)
     })
@@ -40,7 +40,8 @@ pub fn render_window_dir_popup(frame: &mut Frame, app: &crate::app::App, area: R
         Block::default()
             .title(format!(" {}: direction (Enter, Esc to cancel) ", function))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }

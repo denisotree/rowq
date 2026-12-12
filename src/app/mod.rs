@@ -37,6 +37,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub struct App {
+    pub theme: crate::theme::Theme,
+    pub theme_path: Option<PathBuf>,
+    /// External files available for this session, independent of the active theme.
+    pub(crate) theme_sources: Vec<PathBuf>,
+    pub themes_dir: Option<PathBuf>,
+    pub config_path: Option<PathBuf>,
+    pub theme_picker: Option<crate::theme::ThemePicker>,
     pub stack: SheetStack,
     pub mode: AppMode,
     pub status_message: String,
@@ -82,6 +89,12 @@ impl App {
         load_receiver: Option<std::sync::mpsc::Receiver<LoadEvent>>,
     ) -> Self {
         Self {
+            theme: crate::theme::Theme::default(),
+            theme_path: None,
+            theme_sources: Vec::new(),
+            themes_dir: None,
+            config_path: None,
+            theme_picker: None,
             stack,
             mode,
             status_message,
@@ -682,6 +695,10 @@ impl App {
     /// Called once per key event from [`App::run`].
     /// The action is produced by [`crate::event::handle_key_event`].
     pub fn handle_action(&mut self, action: Action) {
+        let action = match self.handle_theme_action(action) {
+            Some(a) => a,
+            None => return,
+        };
         let action = match self.handle_navigation_action(action) {
             Some(a) => a,
             None => return,
