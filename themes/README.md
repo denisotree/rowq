@@ -5,10 +5,9 @@ by the author; the supported style tokens are defined by rowq. Themes are resolv
 when loaded or previewed. Drawing uses the resolved styles held in memory.
 
 To develop a theme, launch `rowq --theme ./my-theme.yaml data.csv` or select it
-with `zt`, then edit and save the file. The active file is checked every 250 ms
-and valid changes update the UI automatically, even while idle or in the picker.
-Invalid edits and missing files keep the last valid theme and report an error
-in the status bar. Updates resume when the file is valid again.
+with `zt`, then edit and save the file. Open `zt` and choose the theme again to
+load your changes. Invalid edits and missing files keep the last valid theme and
+report an error in the status bar.
 
 ```yaml
 schema_version: 1

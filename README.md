@@ -113,10 +113,8 @@ the previous theme. The picker includes the embedded default and any file
 selected with `--theme` or the saved preference. External files remain available
 in the picker for the rest of the session after switching to another theme.
 
-The active external theme reloads automatically when its file changes, including
-while previewing in the picker. Save edits to see them within about 250 ms,
-without pressing a key. Invalid or temporarily missing files keep the last valid
-theme and show an error in the status bar; fixing the file resumes updates.
+Theme files are read at startup and when previewed or chosen in the picker.
+To see saved edits, open `zt` and choose the theme again.
 
 Saving creates or updates `~/.config/rowq/config.toml`, preserving existing
 settings and comments. External themes are saved as absolute file paths;

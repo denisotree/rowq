@@ -15,7 +15,6 @@
 //! [`crate::types::Action`] variant to the corresponding state mutation.
 
 mod actions;
-mod theme_reload;
 
 use crate::app_state::{
     AggregatorState, ChartState, CopyState, DedupTiebreakerState, ExpressionState, JoinState,
@@ -45,7 +44,6 @@ pub struct App {
     pub themes_dir: Option<PathBuf>,
     pub config_path: Option<PathBuf>,
     pub theme_picker: Option<crate::theme::ThemePicker>,
-    theme_reload: theme_reload::ThemeReload,
     pub stack: SheetStack,
     pub mode: AppMode,
     pub status_message: String,
@@ -97,7 +95,6 @@ impl App {
             themes_dir: None,
             config_path: None,
             theme_picker: None,
-            theme_reload: theme_reload::ThemeReload::default(),
             stack,
             mode,
             status_message,
@@ -469,7 +466,6 @@ impl App {
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         loop {
             self.poll_async_load();
-            self.poll_theme_reload();
 
             // Process pending calculating actions BEFORE drawing
             // so the user sees the result immediately.
@@ -501,17 +497,9 @@ impl App {
                 }
                 self.spinner_tick = self.spinner_tick.wrapping_add(1);
             } else {
-                loop {
-                    if self.theme_path.is_none() || event::poll(theme_reload::INTERVAL)? {
-                        if let Event::Key(key) = event::read()? {
-                            let action = handle_key_event(key, self.mode, self.stack.can_pop());
-                            self.handle_action(action);
-                        }
-                        break;
-                    }
-                    if self.poll_theme_reload() {
-                        break;
-                    }
+                if let Event::Key(key) = event::read()? {
+                    let action = handle_key_event(key, self.mode, self.stack.can_pop());
+                    self.handle_action(action);
                 }
             }
 
