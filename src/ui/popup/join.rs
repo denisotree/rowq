@@ -1,13 +1,13 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::{Theme, Token};
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     widgets::{Block, Borders, Clear, List, ListItem},
     Frame,
 };
 
 pub fn render_join_overview_select_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(55, 65, area);
     frame.render_widget(Clear, popup_area);
 
@@ -26,13 +26,13 @@ pub fn render_join_overview_select_popup(frame: &mut Frame, app: &crate::app::Ap
             let arrow = if is_cursor { "▶ " } else { "  " };
             let text = format!("{}{} {}", arrow, check, item.label());
             let style = if is_cursor && is_sel {
-                Style::default().fg(T::YELLOW).bg(T::BG2)
+                theme.style(Token::ListCursor)
             } else if is_cursor {
-                Style::default().fg(T::FG).bg(T::BG2)
+                theme.style(Token::ListFocus)
             } else if is_sel {
-                Style::default().fg(T::GREEN)
+                theme.style(Token::ListMarked)
             } else {
-                Style::default().fg(T::FG)
+                theme.style(Token::ListBase)
             };
             ListItem::new(text).style(style)
         })
@@ -46,12 +46,14 @@ pub fn render_join_overview_select_popup(frame: &mut Frame, app: &crate::app::Ap
         Block::default()
             .title(title)
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }
 
 pub fn render_join_source_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(50, 60, area);
     frame.render_widget(Clear, popup_area);
 
@@ -63,9 +65,9 @@ pub fn render_join_source_popup(frame: &mut Frame, app: &crate::app::App, area: 
     let browse_active = app.join.source_index == 0;
     let prefix = if browse_active { "▶ " } else { "  " };
     let style = if browse_active {
-        Style::default().fg(T::YELLOW).bg(T::BG2)
+        theme.style(Token::ListCursor)
     } else {
-        Style::default().fg(T::FG)
+        theme.style(Token::ListBase)
     };
     items.push(ListItem::new(format!("{}[Browse file...]", prefix)).style(style));
 
@@ -74,9 +76,9 @@ pub fn render_join_source_popup(frame: &mut Frame, app: &crate::app::App, area: 
         let is_active = idx == app.join.source_index;
         let pfx = if is_active { "▶ " } else { "  " };
         let style = if is_active {
-            Style::default().fg(T::YELLOW).bg(T::BG2)
+            theme.style(Token::ListCursor)
         } else {
-            Style::default().fg(T::GREEN)
+            theme.style(Token::ListContext)
         };
         items.push(ListItem::new(format!("{}↳ {}", pfx, ctx.label())).style(style));
     }
@@ -86,9 +88,9 @@ pub fn render_join_source_popup(frame: &mut Frame, app: &crate::app::App, area: 
         let is_active = idx == app.join.source_index;
         let pfx = if is_active { "▶ " } else { "  " };
         let style = if is_active {
-            Style::default().fg(T::YELLOW).bg(T::BG2)
+            theme.style(Token::ListCursor)
         } else {
-            Style::default().fg(T::FG)
+            theme.style(Token::ListBase)
         };
         items.push(ListItem::new(format!("{}{}", pfx, title)).style(style));
     }
@@ -97,12 +99,14 @@ pub fn render_join_source_popup(frame: &mut Frame, app: &crate::app::App, area: 
         Block::default()
             .title(" JOIN: Select source (↑↓, Enter) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }
 
 pub fn render_join_type_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     use crate::data::join::JoinType;
     let popup_area = centered_rect(45, 45, area);
     frame.render_widget(Clear, popup_area);
@@ -114,9 +118,9 @@ pub fn render_join_type_popup(frame: &mut Frame, app: &crate::app::App, area: Re
             let is_active = i == app.join.type_index;
             let prefix = if is_active { "▶ " } else { "  " };
             let style = if is_active {
-                Style::default().fg(T::YELLOW).bg(T::BG2)
+                theme.style(Token::ListCursor)
             } else {
-                Style::default().fg(T::FG)
+                theme.style(Token::ListBase)
             };
             ListItem::new(format!("{}{}", prefix, jt.label())).style(style)
         })
@@ -126,22 +130,33 @@ pub fn render_join_type_popup(frame: &mut Frame, app: &crate::app::App, area: Re
         Block::default()
             .title(" JOIN: Select join type (↑↓, Enter) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
+}
+
+pub struct JoinKeySelection<'a> {
+    pub selected_keys: &'a [String],
+    pub conflicts: &'a [String],
+    pub cursor_index: usize,
 }
 
 /// `conflicts` names the keys whose type cannot meet their partner on the other
 /// side; they are drawn in red so the mismatch shows before Enter does.
 pub fn render_join_key_popup(
+    theme: &Theme,
     frame: &mut Frame,
     title: &str,
     columns: &[crate::data::column::ColumnMeta],
-    selected_keys: &[String],
-    conflicts: &[String],
-    cursor_index: usize,
+    selection: JoinKeySelection<'_>,
     area: Rect,
 ) {
+    let JoinKeySelection {
+        selected_keys,
+        conflicts,
+        cursor_index,
+    } = selection;
     let popup_area = centered_rect(45, 60, area);
     frame.render_widget(Clear, popup_area);
 
@@ -176,15 +191,15 @@ pub fn render_join_key_popup(
                 meta.col_type.name(),
                 width = name_width
             );
-            let mut style = Style::default().fg(T::FG);
+            let mut style = theme.style(Token::ListBase);
             if is_selected {
-                style = style.fg(T::GREEN);
+                style = style.patch(theme.style(Token::ListMarked));
             }
             if conflicts.contains(col) {
-                style = style.fg(T::RED);
+                style = style.patch(theme.style(Token::ListConflict));
             }
             if is_active {
-                style = style.bg(T::BG2);
+                style = style.patch(theme.style(Token::ListFocus));
             }
             ListItem::new(text).style(style)
         })
@@ -194,7 +209,8 @@ pub fn render_join_key_popup(
         Block::default()
             .title(format!(" {} ", title))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }

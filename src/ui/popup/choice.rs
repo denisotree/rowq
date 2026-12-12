@@ -1,17 +1,17 @@
 //! A plain "pick one of these" popup, shared by the pickers that only need a list.
 
-use crate::theme::EverforestTheme as T;
+use crate::theme::{Theme, Token};
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
-    widgets::{Block, Borders, Clear, List, ListItem},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState},
     Frame,
 };
 
 /// Render a single-selection list. `items` are `(label, hint)`; the hint is dimmed and
 /// explains what the choice produces, which is the whole point for save shapes.
 pub fn render_choice_popup(
+    theme: &Theme,
     frame: &mut Frame,
     title: &str,
     items: &[(String, String)],
@@ -39,9 +39,9 @@ pub fn render_choice_popup(
                 width = width
             );
             let style = if active {
-                Style::default().fg(T::YELLOW).bg(T::BG2)
+                theme.style(Token::ListCursor)
             } else {
-                Style::default().fg(T::FG)
+                theme.style(Token::ListBase)
             };
             ListItem::new(text).style(style)
         })
@@ -54,7 +54,9 @@ pub fn render_choice_popup(
                 title
             ))
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
-    frame.render_widget(list, popup_area);
+    let mut state = ListState::default().with_selected(Some(index));
+    frame.render_stateful_widget(list, popup_area, &mut state);
 }

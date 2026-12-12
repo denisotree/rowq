@@ -6,11 +6,10 @@
 //! and a plan too large to hold readable text for says how many it is not showing.
 
 use crate::data::io::db_write::StmtKind;
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
     Frame,
@@ -46,6 +45,7 @@ fn wrap(sql: &str, width: usize) -> Vec<String> {
 /// Lines to draw, and how many there are — the caller clamps its scroll against the
 /// count, which only this function knows.
 fn build_lines(app: &crate::app::App, width: usize) -> Vec<Line<'static>> {
+    let theme = &app.theme;
     let Some(plan) = app.sql.plan.as_ref() else {
         return Vec::new();
     };
@@ -58,7 +58,7 @@ fn build_lines(app: &crate::app::App, width: usize) -> Vec<Line<'static>> {
         ) {
             lines.push(Line::from(Span::styled(
                 text,
-                Style::default().fg(T::RED).add_modifier(Modifier::BOLD),
+                theme.style(Token::SqlWarning),
             )));
         }
     }
@@ -67,7 +67,7 @@ fn build_lines(app: &crate::app::App, width: usize) -> Vec<Line<'static>> {
         for text in wrap(&format!("-- {}", warning), width) {
             lines.push(Line::from(Span::styled(
                 text,
-                Style::default().fg(T::RED).add_modifier(Modifier::BOLD),
+                theme.style(Token::SqlWarning),
             )));
         }
     }
@@ -77,14 +77,14 @@ fn build_lines(app: &crate::app::App, width: usize) -> Vec<Line<'static>> {
         if stmt.display.is_empty() {
             continue;
         }
-        let colour = match stmt.kind {
-            StmtKind::Update => T::YELLOW,
-            StmtKind::Insert => T::GREEN,
-            StmtKind::Delete => T::RED,
-            StmtKind::Schema => T::PURPLE,
+        let style = match stmt.kind {
+            StmtKind::Update => theme.style(Token::SqlUpdate),
+            StmtKind::Insert => theme.style(Token::SqlInsert),
+            StmtKind::Delete => theme.style(Token::SqlDelete),
+            StmtKind::Schema => theme.style(Token::SqlSchema),
         };
         for text in wrap(&stmt.display, width) {
-            lines.push(Line::from(Span::styled(text, Style::default().fg(colour))));
+            lines.push(Line::from(Span::styled(text, style)));
         }
     }
     // A limit the user can see beats one they cannot: the statements are still going to
@@ -101,7 +101,7 @@ fn build_lines(app: &crate::app::App, width: usize) -> Vec<Line<'static>> {
         ) {
             lines.push(Line::from(Span::styled(
                 text,
-                Style::default().fg(T::RED).add_modifier(Modifier::BOLD),
+                theme.style(Token::SqlWarning),
             )));
         }
     }
@@ -109,6 +109,7 @@ fn build_lines(app: &crate::app::App, width: usize) -> Vec<Line<'static>> {
 }
 
 pub fn render_sql_confirm(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(80, 70, area);
     frame.render_widget(Clear, popup_area);
 
@@ -152,16 +153,17 @@ pub fn render_sql_confirm(frame: &mut Frame, app: &crate::app::App, area: Rect) 
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
+        .style(theme.style(Token::SqlBase))
         // Red, like the quit confirmation: this one writes to the user's database.
-        .border_style(Style::default().fg(T::RED))
+        .border_style(theme.style(Token::SqlBorder))
         .title_bottom(Line::from(Span::styled(
             " ↑↓ · PgUp/PgDn · g/G · Enter run · Esc cancel ",
-            Style::default().fg(T::GREY1).add_modifier(Modifier::ITALIC),
+            theme.style(Token::SqlHint),
         )));
 
     let paragraph = Paragraph::new(lines)
         .block(block)
-        .style(Style::default().bg(T::BG0))
+        .style(theme.style(Token::SqlBase))
         .scroll((scroll as u16, 0));
     frame.render_widget(paragraph, popup_area);
 }

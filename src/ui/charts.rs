@@ -1,25 +1,14 @@
 use crate::app::App;
 use crate::app_state::ChartDrillKey;
-use crate::theme::EverforestTheme as T;
+use crate::theme::{Theme, Token};
 use crate::types::{ChartAgg, ColumnType};
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::symbols;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Bar, BarChart, BarGroup, Block, Borders, Chart, Dataset, GraphType};
 use ratatui::Frame;
 use std::collections::HashMap;
-
-// Colour palette for multi-colour bar charts
-const CHART_COLORS: &[Color] = &[
-    T::BLUE,
-    T::GREEN,
-    T::YELLOW,
-    T::ORANGE,
-    T::PURPLE,
-    T::AQUA,
-    T::RED,
-];
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let s = app.stack.active();
@@ -70,6 +59,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 // ── Single-column chart (histogram or frequency) ───────────────────────────
 
 fn render_single_chart(frame: &mut Frame, app: &mut App, col: usize, area: ratatui::layout::Rect) {
+    let theme = &app.theme;
     let s = app.stack.active();
     let col_meta = &s.dataframe.columns[col];
     let col_name = col_meta.name.clone();
@@ -115,7 +105,7 @@ fn render_single_chart(frame: &mut Frame, app: &mut App, col: usize, area: ratat
         format!(" Frequency: '{}' (top {}) ", col_name, bars_data.len())
     };
 
-    render_f64_bar_chart(frame, bars_data, &chart_title, area, Some(cursor));
+    render_f64_bar_chart(theme, frame, bars_data, &chart_title, area, Some(cursor));
 }
 
 // ── Smart histogram with Freedman-Diaconis binning ─────────────────────────
@@ -246,6 +236,7 @@ fn render_grouped_bar_chart(
     cur_col: usize,
     area: ratatui::layout::Rect,
 ) {
+    let theme = &app.theme;
     let s = app.stack.active();
     let ref_name = s.dataframe.columns[ref_col].name.clone();
     let cur_name = s.dataframe.columns[cur_col].name.clone();
@@ -279,7 +270,7 @@ fn render_grouped_bar_chart(
     let cursor = app.chart.cursor_bin;
 
     let title = format!(" {}({}) by '{}' ", agg.label(), cur_name, ref_name);
-    render_f64_bar_chart(frame, groups, &title, area, Some(cursor));
+    render_f64_bar_chart(theme, frame, groups, &title, area, Some(cursor));
 }
 
 // ── Line chart: date × numeric (or count) ─────────────────────────────────
@@ -292,6 +283,7 @@ fn render_line_chart(
     cur_is_numeric: bool,
     area: ratatui::layout::Rect,
 ) {
+    let theme = &app.theme;
     let s = app.stack.active();
     let ref_name = s.dataframe.columns[ref_col].name.clone();
     let cur_name = s.dataframe.columns[cur_col].name.clone();
@@ -373,14 +365,14 @@ fn render_line_chart(
         .name(cur_name.as_str())
         .marker(symbols::Marker::HalfBlock)
         .graph_type(GraphType::Line)
-        .style(Style::default().fg(T::GREEN))
+        .style(theme.style(Token::ChartLine))
         .data(&data_points);
 
     let cursor_dataset = Dataset::default()
         .name("")
         .marker(symbols::Marker::Block)
         .graph_type(GraphType::Scatter)
-        .style(Style::default().fg(T::YELLOW))
+        .style(theme.style(Token::ChartCursor))
         .data(&cursor_point);
 
     let title = if cur_is_numeric {
@@ -404,16 +396,18 @@ fn render_line_chart(
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .style(Style::default().fg(T::FG).bg(T::BG0)),
+                .style(theme.style(Token::ChartBase)),
         )
         .x_axis(
             Axis::default()
-                .title(Span::styled(ref_name, Style::default().fg(T::GREY1)))
+                .style(theme.style(Token::ChartAxis))
+                .title(Span::styled(ref_name, theme.style(Token::ChartAxis)))
                 .bounds([0.0, x_max])
                 .labels(x_labels),
         )
         .y_axis(
             Axis::default()
+                .style(theme.style(Token::ChartAxis))
                 .bounds([y_min - y_pad, y_max + y_pad])
                 .labels(y_labels),
         );
@@ -451,20 +445,22 @@ fn collect_groups(
 // ── f64 bar chart: handles scaling, actual text values, colour, layout ─────
 
 fn render_f64_bar_chart(
+    theme: &Theme,
     frame: &mut Frame,
     bars_data: Vec<(String, f64)>,
     title: &str,
     area: ratatui::layout::Rect,
     cursor: Option<usize>,
 ) {
+    let colors = theme.chart_colors();
     if bars_data.is_empty() {
         let block = Block::default()
             .title(title)
             .borders(Borders::ALL)
-            .style(Style::default().fg(T::FG).bg(T::BG0));
+            .style(theme.style(Token::ChartBase));
         let p = ratatui::widgets::Paragraph::new("No data")
             .block(block)
-            .style(Style::default().fg(T::GREY1));
+            .style(theme.style(Token::ChartAxis));
         frame.render_widget(p, area);
         return;
     }
@@ -496,7 +492,7 @@ fn render_f64_bar_chart(
     let use_horizontal = n * (max_label_len.max(3) + 1) > available;
 
     if use_horizontal {
-        render_horizontal_bars(frame, bars_data, text_vals, title, area, cursor);
+        render_horizontal_bars(theme, frame, bars_data, text_vals, title, area, cursor);
         return;
     }
 
@@ -515,16 +511,18 @@ fn render_f64_bar_chart(
         .enumerate()
         .map(|(i, (label, _))| {
             let is_cursor = cursor == Some(i);
-            let color = CHART_COLORS[i % CHART_COLORS.len()];
+            let color = colors[i % colors.len()];
             let text = if is_cursor {
                 format!("▶{}", text_vals[i])
             } else {
                 text_vals[i].clone()
             };
             let val_style = if is_cursor {
-                Style::default().fg(T::BG0).bg(T::YELLOW)
+                theme.style(Token::ChartBarValueCursor)
             } else {
-                Style::default().fg(T::BG0).bg(color)
+                Style::default()
+                    .bg(color)
+                    .patch(theme.style(Token::ChartBarValue))
             };
             Bar::default()
                 .value(scaled[i])
@@ -541,7 +539,7 @@ fn render_f64_bar_chart(
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .style(Style::default().fg(T::FG).bg(T::BG0)),
+                .style(theme.style(Token::ChartBase)),
         )
         .bar_width(bar_width)
         .bar_gap(1)
@@ -555,6 +553,7 @@ fn render_f64_bar_chart(
 // ── Horizontal bar chart rendered as Paragraph ────────────────────────────
 
 fn render_horizontal_bars(
+    theme: &Theme,
     frame: &mut Frame,
     bars_data: Vec<(String, f64)>,
     text_vals: Vec<String>,
@@ -562,6 +561,7 @@ fn render_horizontal_bars(
     area: ratatui::layout::Rect,
     cursor: Option<usize>,
 ) {
+    let colors = theme.chart_colors();
     use ratatui::text::Text;
     use ratatui::widgets::Paragraph;
 
@@ -569,11 +569,11 @@ fn render_horizontal_bars(
         let block = Block::default()
             .title(title)
             .borders(Borders::ALL)
-            .style(Style::default().fg(T::FG).bg(T::BG0));
+            .style(theme.style(Token::ChartBase));
         frame.render_widget(
             Paragraph::new("No data")
                 .block(block)
-                .style(Style::default().fg(T::GREY1)),
+                .style(theme.style(Token::ChartAxis)),
             area,
         );
         return;
@@ -604,7 +604,7 @@ fn render_horizontal_bars(
     let mut lines: Vec<Line<'static>> = Vec::new();
     for (i, (label, val)) in bars_data.iter().enumerate() {
         let is_cursor = cursor == Some(i);
-        let color = CHART_COLORS[i % CHART_COLORS.len()];
+        let color = colors[i % colors.len()];
         let bar_len = ((val / max_val) * bar_zone as f64).round() as usize;
         let bar_str: String = "█".repeat(bar_len);
         let empty_len = bar_zone.saturating_sub(bar_len);
@@ -620,16 +620,16 @@ fn render_horizontal_bars(
             format!("{:>width$}", label_truncated, width = label_width)
         };
         let label_style = if is_cursor {
-            Style::default().fg(T::YELLOW)
+            theme.style(Token::ChartLabelCursor)
         } else {
-            Style::default().fg(T::GREY1)
+            theme.style(Token::ChartLabel)
         };
 
         let val_text = format!(" {}", text_vals[i]);
         let val_style = if is_cursor {
-            Style::default().fg(T::YELLOW)
+            theme.style(Token::ChartValueCursor)
         } else {
-            Style::default().fg(T::FG)
+            theme.style(Token::ChartValue)
         };
 
         lines.push(Line::from(vec![
@@ -675,7 +675,7 @@ fn render_horizontal_bars(
     let block = Block::default()
         .title(full_title)
         .borders(Borders::ALL)
-        .style(Style::default().fg(T::FG).bg(T::BG0));
+        .style(theme.style(Token::ChartBase));
     let para = Paragraph::new(text).block(block).scroll((scroll as u16, 0));
     frame.render_widget(para, area);
 }

@@ -1,0 +1,69 @@
+# Palette adapted from folke/tokyonight.nvim (Apache-2.0).
+# https://github.com/folke/tokyonight.nvim
+# Surface assignments below are specific to rowq.
+schema_version: 1
+name: Tokyo Night
+variant: dark
+palette:
+  bg_dim: '#16161E'
+  bg0: '#1A1B26'
+  bg1: '#1F2335'
+  bg2: '#283457'
+  bg3: '#24283B'
+  bg4: '#3B4261'
+  fg: '#C0CAF5'
+  red: '#F7768E'
+  orange: '#FF9E64'
+  yellow: '#E0AF68'
+  green: '#9ECE6A'
+  aqua: '#7DCFFF'
+  blue: '#7AA2F7'
+  purple: '#BB9AF7'
+  grey0: '#565F89'
+  grey1: '#737AA2'
+  grey2: '#A9B1D6'
+styles:
+  ui.base: {fg: fg, bg: bg0, modifiers: []}
+  ui.text.muted: {fg: grey1}
+  ui.accent: {fg: green}
+  ui.error: {fg: red}
+  ui.warning: {fg: yellow}
+  ui.success: {fg: green}
+  ui.border: {fg: grey0}
+  ui.selection: {bg: bg2, modifiers: []}
+  list.cursor: {fg: yellow}
+  ui.focus: {bg: bg2, modifiers: [bold]}
+  ui.loading: {fg: yellow, bg: bg0}
+  table.header: {fg: green, bg: bg3, modifiers: [bold]}
+  table.header.active: {fg: bg_dim, bg: aqua, modifiers: [bold]}
+  table.header.icon: {fg: bg3, bg: green, modifiers: [bold, italic]}
+  table.header.icon.active: {fg: bg_dim, bg: aqua, modifiers: [bold, italic]}
+  table.row.alternate: {bg: bg_dim}
+  table.row.marked: {fg: yellow, modifiers: [bold]}
+  table.row.cursor: {fg: bg_dim, bg: green, modifiers: [bold]}
+  table.row.cursor.marked: {fg: bg_dim, bg: yellow, modifiers: [bold]}
+  table.cell.cursor: {fg: bg_dim, bg: aqua, modifiers: [bold]}
+  table.cell.cursor.marked: {fg: bg_dim, bg: orange, modifiers: [bold]}
+  table.cell.null: {fg: grey1, modifiers: [italic]}
+  table.footer: {fg: purple, bg: bg3, modifiers: [italic]}
+  diff.cell.changed: {fg: bg_dim, bg: yellow}
+  browser.directory: {fg: blue}
+  status.base: {fg: fg, bg: bg3}
+  status.mode: {fg: bg0, bg: green, modifiers: [bold]}
+  status.marked: {fg: yellow, modifiers: [bold]}
+  input.base: {fg: yellow, bg: bg1}
+  popup.border: {fg: purple}
+  help.border: {fg: aqua}
+  form.label.focused: {fg: yellow}
+  form.separator: {fg: bg2}
+  form.warning: {fg: orange, modifiers: [bold]}
+  sql.border: {fg: red}
+  sql.warning: {fg: red, modifiers: [bold]}
+  sql.hint: {fg: grey1, modifiers: [italic]}
+  sql.schema: {fg: purple}
+  chart.line: {fg: green}
+  chart.cursor: {fg: yellow}
+  chart.bar.value: {fg: bg0}
+  chart.bar.value.cursor: {fg: bg0, bg: yellow}
+charts:
+  series: [blue, green, yellow, orange, purple, aqua, red]

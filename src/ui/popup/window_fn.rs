@@ -1,8 +1,7 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     widgets::{Block, Borders, Clear, List, ListItem},
     Frame,
 };
@@ -12,6 +11,7 @@ use ratatui::{
 /// The list is [`crate::data::window::WindowFn::all`], so a function added for
 /// the MCP server shows up here too rather than quietly being server-only.
 pub fn render_window_fn_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(46, 60, area);
     frame.render_widget(Clear, popup_area);
 
@@ -26,9 +26,9 @@ pub fn render_window_fn_popup(frame: &mut Frame, app: &crate::app::App, area: Re
                 function.name(),
                 function.describe()
             );
-            let mut style = Style::default().fg(T::FG);
+            let mut style = theme.style(Token::ListBase);
             if active {
-                style = style.bg(T::BG2);
+                style = style.patch(theme.style(Token::ListFocus));
             }
             ListItem::new(text).style(style)
         })
@@ -38,7 +38,8 @@ pub fn render_window_fn_popup(frame: &mut Frame, app: &crate::app::App, area: Re
         Block::default()
             .title(" Window function (Enter to pick, Esc to cancel) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }

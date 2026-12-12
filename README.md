@@ -57,7 +57,8 @@ cat data.csv | rowq -t csv      # read from a pipe
   comparison of two tables, transpose, group by,
   deduplication, computed columns and window functions (rank, running total,
   lag/lead, share of a group) from an expression language with `and` / `or` / `not`.
-- **Clean, fast, type-aware** — Polars-backed engine, Everforest theme, undo/redo,
+- **Clean, fast, type-aware**: Polars-backed engine, embedded Everforest theme,
+  external YAML themes with live preview, undo/redo,
   currency / percentage / date column types.
 - **Build a database from nothing** — `rowq inventory.sqlite` on a file that does not
   exist opens a blank sheet. Add columns (`zi`), give them types (`t`), add rows (`o`,
@@ -91,6 +92,78 @@ cat data.csv | rowq -t csv      # read from a pipe
   to lose.
 
 ---
+
+## Themes
+
+Everforest Dark Medium is embedded in the executable. No config file or installed
+theme files are needed for the default appearance.
+
+Preview an external theme for one run:
+
+```sh
+rowq --theme ./themes/tokyo-night.yaml data.csv
+rowq --theme everforest data.csv
+```
+
+For live previews, put `.yaml` or `.yml` files in `~/.config/rowq/themes/`, then
+press `zt`. Use arrows or `j`/`k` to cycle themes, then Enter to choose one.
+At the "Save as default?" prompt, press `y` to save the preference, or `n`/Enter
+to use it for this session. Esc returns to the picker; Esc in the picker restores
+the previous theme. The picker includes the embedded default and any file
+selected with `--theme` or the saved preference. External files remain available
+in the picker for the rest of the session after switching to another theme.
+
+The active external theme reloads automatically when its file changes, including
+while previewing in the picker. Save edits to see them within about 250 ms,
+without pressing a key. Invalid or temporarily missing files keep the last valid
+theme and show an error in the status bar; fixing the file resumes updates.
+
+Saving creates or updates `~/.config/rowq/config.toml`, preserving existing
+settings and comments. External themes are saved as absolute file paths;
+Everforest is saved as `everforest`. You can also edit the preference directly:
+
+```toml
+theme = "tokyo-night"
+```
+
+This finds `themes/tokyo-night.yaml` or `themes/tokyo-night.yml` beside the config
+file. You can also give a file path, relative to the config file. `--theme` and
+`ROWQ_THEME` paths are relative to the working directory. Selection precedence is
+`--theme`, `ROWQ_THEME`, config, then embedded Everforest.
+
+The config location respects `$XDG_CONFIG_HOME/rowq/config.toml`, falling back to
+`~/.config/rowq/config.toml` on Linux and macOS.
+`--config <path>` selects another config file and its adjacent
+`themes/` directory. Missing optional config files use the default; invalid
+config or requested themes report an error before entering the terminal UI.
+The MCP server does not load appearance settings.
+
+Native themes separate freely named palette colors from semantic UI styles:
+
+```yaml
+schema_version: 1
+name: My theme
+palette:
+  background: '#1A1B26'
+  text: '#C0CAF5'
+  blue: '#7AA2F7'
+styles:
+  ui.base: {fg: text, bg: background}
+  table.header: {fg: blue, modifiers: [bold]}
+```
+
+The header inherits unspecified properties from the base style. State styles are
+partial patches, so a diff foreground can preserve an alternating row background.
+`modifiers: []` explicitly clears inherited modifiers.
+
+See the [theme format and token reference](themes/README.md),
+[editor schema](themes/schema.json), [Tokyo Night](themes/tokyo-night.yaml), and
+[embedded Everforest theme](themes/everforest.yaml).
+
+[Gogh-compatible YAML palettes](https://github.com/Gogh-Co/Gogh) also load
+directly: `name`, `background`, `foreground`, and `color_01` through `color_16`.
+rowq derives surface shades and maps the palette onto the default UI roles.
+No downloads happen at startup.
 
 ## See it in action
 

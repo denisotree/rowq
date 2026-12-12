@@ -1,11 +1,12 @@
 use crate::app::App;
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use ratatui::layout::Rect;
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use ratatui::Frame;
 
 /// Render the expression input as a floating popup near the bottom of the screen.
 pub fn render(frame: &mut Frame, app: &App) {
+    let theme = &app.theme;
     let area = frame.area();
 
     let popup_area = Rect {
@@ -18,12 +19,12 @@ pub fn render(frame: &mut Frame, app: &App) {
     let sheet = app.stack.active();
 
     let input = Paragraph::new(format!("={}", sheet.expr_input.as_str()))
-        .style(T::filter_input_style())
+        .style(theme.style(Token::InputBase))
         .block(
             Block::bordered()
                 .title(" New column: expression ")
                 .border_type(BorderType::Rounded)
-                .border_style(T::separator_style()),
+                .border_style(theme.style(Token::InputBorder)),
         );
 
     frame.render_widget(Clear, popup_area);

@@ -3,6 +3,7 @@
 pub mod app;
 pub(crate) mod app_state;
 pub mod clipboard;
+pub mod config;
 pub mod data;
 pub mod event;
 pub mod keymap;
@@ -40,6 +41,14 @@ pub struct Cli {
     #[arg(short = 't', long = "type")]
     pub data_type: Option<String>,
 
+    /// Theme name or YAML file path (default: embedded Everforest)
+    #[arg(long)]
+    pub theme: Option<String>,
+
+    /// Application config file (default: $XDG_CONFIG_HOME/rowq/config.toml)
+    #[arg(long)]
+    pub config: Option<PathBuf>,
+
     /// Run as an MCP server on stdio, so a language model can query data files
     /// through rowq's engine instead of computing over them itself.
     #[arg(long)]
@@ -69,6 +78,8 @@ pub fn run() -> Result<()> {
         }
         return mcp::serve(cli.mcp_write);
     }
+
+    let appearance = config::load(cli.theme.as_deref(), cli.config.as_deref())?;
 
     use std::io::IsTerminal;
 
@@ -118,6 +129,11 @@ pub fn run() -> Result<()> {
         // cases that cannot work.
         app::App::new_as(&path, cli.delimiter, cli.data_type.as_deref())?
     };
+
+    app.theme = appearance.theme;
+    app.theme_path = appearance.theme_path;
+    app.themes_dir = appearance.themes_dir;
+    app.config_path = appearance.config_path;
 
     #[cfg(unix)]
     {

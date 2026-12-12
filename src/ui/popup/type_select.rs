@@ -1,13 +1,13 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     widgets::{Block, Borders, Clear, List, ListItem},
     Frame,
 };
 
 pub fn render_type_select_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     use crate::types::ColumnType;
     let popup_area = centered_rect(40, 50, area);
     frame.render_widget(Clear, popup_area);
@@ -20,9 +20,9 @@ pub fn render_type_select_popup(frame: &mut Frame, app: &crate::app::App, area: 
             let prefix = if is_active { "▶ " } else { "  " };
             let text = format!("{}{}", prefix, ct.display_name());
             let style = if is_active {
-                Style::default().fg(T::YELLOW).bg(T::BG2)
+                theme.style(Token::ListCursor)
             } else {
-                Style::default().fg(T::FG)
+                theme.style(Token::ListBase)
             };
             ListItem::new(text).style(style)
         })
@@ -32,12 +32,14 @@ pub fn render_type_select_popup(frame: &mut Frame, app: &crate::app::App, area: 
         Block::default()
             .title(" Select Column Type (↑↓ navigate, Enter apply, Esc cancel) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }
 
 pub fn render_currency_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     use crate::types::CurrencyKind;
     let popup_area = centered_rect(40, 40, area);
     frame.render_widget(Clear, popup_area);
@@ -50,9 +52,9 @@ pub fn render_currency_popup(frame: &mut Frame, app: &crate::app::App, area: Rec
             let prefix = if is_active { "▶ " } else { "  " };
             let text = format!("{}{}", prefix, ck.display_name());
             let style = if is_active {
-                Style::default().fg(T::YELLOW).bg(T::BG2)
+                theme.style(Token::ListCursor)
             } else {
-                Style::default().fg(T::FG)
+                theme.style(Token::ListBase)
             };
             ListItem::new(text).style(style)
         })
@@ -62,7 +64,8 @@ pub fn render_currency_popup(frame: &mut Frame, app: &crate::app::App, area: Rec
         Block::default()
             .title(" Select Currency (↑↓ navigate, Enter apply, Esc back) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }

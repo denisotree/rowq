@@ -31,6 +31,8 @@ pub fn handle_key_event(key: KeyEvent, mode: AppMode, can_pop: bool) -> Action {
             | AppMode::ZPrefix
             | AppMode::YPrefix
             | AppMode::SPrefix
+            | AppMode::ThemeSelect
+            | AppMode::ThemeConfirm
             | AppMode::ColumnMove,
             KeyCode::Char(c),
         ) => KeyEvent {
@@ -41,6 +43,19 @@ pub fn handle_key_event(key: KeyEvent, mode: AppMode, can_pop: bool) -> Action {
     };
 
     match mode {
+        AppMode::ThemeConfirm => match key.code {
+            KeyCode::Char('y') => Action::SaveThemePreference,
+            KeyCode::Char('n') | KeyCode::Enter => Action::ApplyTheme,
+            KeyCode::Esc => Action::BackToThemePicker,
+            _ => Action::None,
+        },
+        AppMode::ThemeSelect => match key.code {
+            KeyCode::Down | KeyCode::Right | KeyCode::Char('j') => Action::ThemeNext,
+            KeyCode::Up | KeyCode::Left | KeyCode::Char('k') => Action::ThemePrevious,
+            KeyCode::Enter => Action::ApplyTheme,
+            KeyCode::Esc | KeyCode::Char('q') => Action::CancelTheme,
+            _ => Action::None,
+        },
         AppMode::Normal => match key.code {
             // Quit or pop sheet depending on stack depth
             KeyCode::Char('q') | KeyCode::Esc => {
@@ -403,6 +418,7 @@ pub fn handle_key_event(key: KeyEvent, mode: AppMode, can_pop: bool) -> Action {
         },
 
         AppMode::ZPrefix => match key.code {
+            KeyCode::Char('t') => Action::OpenThemePicker,
             KeyCode::Enter => Action::OpenCell,
             KeyCode::Char('e') => Action::StartRenameColumn,
             KeyCode::Char('d') => Action::DeleteColumn,

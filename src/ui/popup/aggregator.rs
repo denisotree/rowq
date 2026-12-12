@@ -1,13 +1,13 @@
-use crate::theme::EverforestTheme as T;
+use crate::theme::Token;
 use crate::ui::popup::centered_rect;
 use ratatui::{
     layout::Rect,
-    style::Style,
     widgets::{Block, Borders, Clear, List, ListItem},
     Frame,
 };
 
 pub fn render_aggregator_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(40, 50, area);
     frame.render_widget(Clear, popup_area);
 
@@ -20,12 +20,12 @@ pub fn render_aggregator_popup(frame: &mut Frame, app: &crate::app::App, area: R
             let checkbox = if is_selected { "[x]" } else { "[ ]" };
             let prefix = if is_active { "> " } else { "  " };
             let text = format!("{}{} {}", prefix, checkbox, agg.name());
-            let mut style = Style::default().fg(T::FG);
+            let mut style = theme.style(Token::ListBase);
             if is_selected {
-                style = style.fg(T::GREEN);
+                style = style.patch(theme.style(Token::ListMarked));
             }
             if is_active {
-                style = style.bg(T::BG2);
+                style = style.patch(theme.style(Token::ListFocus));
             }
             ListItem::new(text).style(style)
         })
@@ -35,12 +35,14 @@ pub fn render_aggregator_popup(frame: &mut Frame, app: &crate::app::App, area: R
         Block::default()
             .title(" Select Aggregators (Space to toggle, Enter to apply) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }
 
 pub fn render_partition_select_popup(frame: &mut Frame, app: &crate::app::App, area: Rect) {
+    let theme = &app.theme;
     let popup_area = centered_rect(40, 60, area);
     frame.render_widget(Clear, popup_area);
 
@@ -56,12 +58,12 @@ pub fn render_partition_select_popup(frame: &mut Frame, app: &crate::app::App, a
             let checkbox = if is_selected { "[x]" } else { "[ ]" };
             let prefix = if is_active { "> " } else { "  " };
             let text = format!("{}{} {}", prefix, checkbox, col.name);
-            let mut style = Style::default().fg(T::FG);
+            let mut style = theme.style(Token::ListBase);
             if is_selected {
-                style = style.fg(T::GREEN);
+                style = style.patch(theme.style(Token::ListMarked));
             }
             if is_active {
-                style = style.bg(T::BG2);
+                style = style.patch(theme.style(Token::ListFocus));
             }
             ListItem::new(text).style(style)
         })
@@ -71,7 +73,8 @@ pub fn render_partition_select_popup(frame: &mut Frame, app: &crate::app::App, a
         Block::default()
             .title(" Partition By (Space to toggle, Enter to apply) ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(T::PURPLE)),
+            .style(theme.style(Token::ListBase))
+            .border_style(theme.style(Token::PopupBorder)),
     );
     frame.render_widget(list, popup_area);
 }

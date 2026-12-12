@@ -1,0 +1,455 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rowq UI token theme",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "styles"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "variant": {
+      "enum": [
+        "dark",
+        "light"
+      ]
+    },
+    "palette": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1,
+        "pattern": "^[^{}]+$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^#?[0-9a-fA-F]{6}$"
+      }
+    },
+    "styles": {
+      "type": "object",
+      "required": [
+        "ui.base"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ui.base": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/style"
+            }
+          ],
+          "required": [
+            "fg",
+            "bg"
+          ],
+          "description": "Fallback: required base style"
+        },
+        "ui.text": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: empty style patch"
+        },
+        "ui.text.muted": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "ui.accent": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "ui.error": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "ui.warning": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "ui.success": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "ui.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: empty style patch"
+        },
+        "ui.selection": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: empty style patch"
+        },
+        "ui.focus": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: empty style patch"
+        },
+        "ui.popup": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.base"
+        },
+        "ui.loading": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "table.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.base"
+        },
+        "table.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.border"
+        },
+        "table.scrollbar": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text.muted"
+        },
+        "table.header": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.base"
+        },
+        "table.header.active": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.header"
+        },
+        "table.header.icon": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.header"
+        },
+        "table.header.icon.active": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.header.active"
+        },
+        "table.row": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.base"
+        },
+        "table.row.alternate": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.row"
+        },
+        "table.row.marked": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "table.row.cursor": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.selection"
+        },
+        "table.row.cursor.marked": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.row.cursor"
+        },
+        "table.cell.cursor": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.row.cursor"
+        },
+        "table.cell.cursor.marked": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.cell.cursor"
+        },
+        "table.cell.null": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text.muted"
+        },
+        "table.cell.negative": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "table.footer": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: table.base"
+        },
+        "diff.added": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.success"
+        },
+        "diff.removed": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "diff.changed": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "diff.cell.changed": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: diff.changed"
+        },
+        "browser.directory": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.accent"
+        },
+        "browser.supported": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.success"
+        },
+        "browser.unsupported": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "status.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.base"
+        },
+        "status.mode": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.accent"
+        },
+        "status.marked": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "input.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.popup"
+        },
+        "input.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.border"
+        },
+        "input.prompt": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "popup.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.border"
+        },
+        "popup.hint": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text.muted"
+        },
+        "popup.error": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "confirm.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "confirm.text": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "list.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.popup"
+        },
+        "list.cursor": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: list.focus"
+        },
+        "list.marked": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.success"
+        },
+        "list.context": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.success"
+        },
+        "list.conflict": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "help.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.popup"
+        },
+        "help.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: popup.border"
+        },
+        "help.heading": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.accent"
+        },
+        "form.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.popup"
+        },
+        "form.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: popup.border"
+        },
+        "form.label": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "form.label.focused": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "form.value": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "form.error": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "form.focus": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.focus"
+        },
+        "form.separator": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.border"
+        },
+        "form.warning": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "form.hint": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: popup.hint"
+        },
+        "sql.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.popup"
+        },
+        "sql.border": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "sql.warning": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.error"
+        },
+        "sql.hint": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: popup.hint"
+        },
+        "sql.update": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: diff.changed"
+        },
+        "sql.insert": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: diff.added"
+        },
+        "sql.delete": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: diff.removed"
+        },
+        "sql.schema": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.accent"
+        },
+        "chart.base": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.base"
+        },
+        "chart.axis": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text.muted"
+        },
+        "chart.line": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.accent"
+        },
+        "chart.cursor": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "chart.label": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text.muted"
+        },
+        "chart.label.cursor": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "chart.value": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.text"
+        },
+        "chart.value.cursor": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.warning"
+        },
+        "chart.bar.value": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: empty style patch"
+        },
+        "chart.bar.value.cursor": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: chart.bar.value"
+        },
+        "list.focus": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: ui.selection"
+        },
+        "diff.cell.changed.marked": {
+          "$ref": "#/$defs/style",
+          "description": "Fallback: diff.cell.changed"
+        }
+      }
+    },
+    "charts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/color"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "color": {
+      "description": "A palette color name or #RRGGBB literal. Explicit {palette.name} references and unprefixed hex literals are also accepted.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^#?[0-9a-fA-F]{6}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\{palette\\.[^{}]+\\}$"
+        },
+        {
+          "type": "string",
+          "pattern": "^[^#{}][^{}]*$"
+        }
+      ]
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fg": {
+          "$ref": "#/$defs/color"
+        },
+        "bg": {
+          "$ref": "#/$defs/color"
+        },
+        "modifiers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "bold",
+              "dim",
+              "italic",
+              "underline",
+              "reversed",
+              "crossed_out",
+              "slow_blink",
+              "rapid_blink",
+              "hidden"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
