@@ -1,4 +1,54 @@
-# rowq theme format, version 1
+# rowq themes
+
+## Choose a theme
+
+Everforest Dark Medium is embedded in the executable. No config file or installed
+theme files are needed for the default appearance.
+
+Use an external theme for one run, or explicitly select the embedded default:
+
+```sh
+rowq --theme ./themes/tokyo-night.yaml data.csv
+rowq --theme everforest data.csv
+```
+
+## Preview and save a preference
+
+Put `.yaml` or `.yml` files in `~/.config/rowq/themes/`, then press `zt`.
+Use arrows or `j`/`k` to cycle themes, then Enter to choose one.
+At the "Save as default?" prompt, press `y` to save the preference, or `n`/Enter
+to use it for this session. Esc returns to the picker; Esc in the picker restores
+the previous theme. The picker includes the embedded default and any file
+selected with `--theme` or the saved preference. External files remain available
+in the picker for the rest of the session after switching to another theme.
+
+Theme files are read at startup and when previewed or chosen in the picker.
+To see saved edits, open `zt` and choose the theme again. Invalid previews keep
+the last valid theme and report an error in the status bar.
+
+## Configuration
+
+Saving creates or updates `~/.config/rowq/config.toml`, preserving existing
+settings and comments. External themes are saved as absolute file paths;
+Everforest is saved as `everforest`. You can also edit the preference directly:
+
+```toml
+theme = "tokyo-night"
+```
+
+This finds `themes/tokyo-night.yaml` or `themes/tokyo-night.yml` beside the config
+file. You can also give a file path, relative to the config file. `--theme` and
+`ROWQ_THEME` paths are relative to the working directory. Selection precedence is
+`--theme`, `ROWQ_THEME`, config, then embedded Everforest.
+
+The config location respects `$XDG_CONFIG_HOME/rowq/config.toml`, falling back to
+`~/.config/rowq/config.toml` on Linux and macOS. Installed themes are discovered
+in the adjacent `themes/` directory. `--config <path>` selects another config
+file and its adjacent `themes/` directory. Missing optional config files use the
+default; invalid config or requested themes report an error before entering the
+terminal UI. The MCP server does not load appearance settings.
+
+## Theme format, version 1
 
 A theme contains named colors and styles for UI roles. Palette names are chosen
 by the author; the supported style tokens are defined by rowq. Themes are resolved
@@ -202,8 +252,10 @@ Chart bar-value styles patch the series background supplied by the renderer.
 
 ## Terminal palette imports
 
-Gogh-compatible YAML continues to load through an adapter. It validates the
-terminal colors, derives surface shades, and applies the embedded default role
+[Gogh-compatible YAML palettes](https://github.com/Gogh-Co/Gogh) load directly:
+`name`, `background`, `foreground`, and `color_01` through `color_16`. No downloads
+happen at startup. The adapter validates the terminal colors, derives surface
+shades, and applies the embedded default role
 mapping using the imported palette. Use the native format to customize individual
 UI roles. CLI selection, config settings, and the live preview picker work with
 both formats.
