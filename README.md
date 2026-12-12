@@ -386,19 +386,17 @@ for every command (column ops, clipboard, dedup, and more).
 
 ### Themes
 
-Everforest Dark Medium is the built-in default. Use an external YAML theme with:
+rowq supports full UI theming.
 
-```sh
-rowq --theme ./themes/tokyo-night.yaml data.csv
-```
+Press `zt` to open the Themes menu and preview available themes. Use arrows or
+`j`/`k` to cycle, then Enter to choose one. You can save it as your default or
+use it for the current session. Esc in the menu restores the previous theme.
 
-Install `.yaml` or `.yml` files in `~/.config/rowq/themes/`, then press `zt` to
-preview them. Use arrows or `j`/`k` to cycle themes and Enter to choose one.
-Press `y` to save it as your default, or `n`/Enter to use it for this session.
-Esc in the picker restores the previous theme.
+#### Custom themes
 
-See the [theme guide](themes/README.md) for configuration paths, selection rules,
-and creating your own themes.
+Install custom YAML themes in `~/.config/rowq/themes/` to make them available in
+the menu. See the [theme guide](themes/README.md) for installing and creating
+themes, configuration options, and loading theme files directly.
 
 ---
 
