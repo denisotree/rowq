@@ -304,15 +304,14 @@ impl Val {
 }
 
 impl rusqlite::ToSql for Val {
-    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
-        use rusqlite::types::{ToSqlOutput, Value as V, ValueRef};
-        Ok(match self {
-            Self::Null => ToSqlOutput::Borrowed(ValueRef::Null),
-            Self::Int(i) => ToSqlOutput::Owned(V::Integer(*i)),
-            Self::Real(f) => ToSqlOutput::Owned(V::Real(*f)),
-            Self::Bool(b) => ToSqlOutput::Owned(V::Integer(i64::from(*b))),
-            Self::Text(s) => ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes())),
-        })
+    fn to_sql(&self, a: rusqlite::types::Assign<'_>) -> rusqlite::Result<()> {
+        match self {
+            Self::Null => a.assign_null(),
+            Self::Int(i) => a.assign_int(*i),
+            Self::Real(f) => a.assign_real(*f),
+            Self::Bool(b) => a.assign_int(i64::from(*b)),
+            Self::Text(s) => a.assign_transient_text(s),
+        }
     }
 }
 

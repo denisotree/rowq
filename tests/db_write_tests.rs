@@ -3065,3 +3065,37 @@ fn a_duckdb_generated_column_is_read_only_like_sqlites() {
     );
     db_write::apply(&src, &plan).unwrap();
 }
+
+/// SQLite 3.55 refuses to rename a column a view joins on with `NATURAL JOIN`; 3.54
+/// renamed it and the view silently stopped joining on it.  The save must fail as a
+/// whole and leave both the table and the view as they were.
+#[test]
+fn renaming_a_column_a_natural_join_view_uses_is_refused() {
+    let path = scratch("rename-natural-join.sqlite");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE t (k INTEGER PRIMARY KEY, a TEXT);
+         CREATE TABLE u (k INTEGER PRIMARY KEY, b TEXT);
+         INSERT INTO t VALUES (1, 'x'), (2, 'y');
+         INSERT INTO u VALUES (1, 'p'), (3, 'q');
+         CREATE VIEW v AS SELECT * FROM t NATURAL JOIN u;",
+    )
+    .unwrap();
+    drop(conn);
+
+    let (mut df, src) = load_sqlite_table_full(&path, "t").unwrap();
+    let src = src.unwrap();
+    let k = df.column_index("k").unwrap();
+    df.rename_column(k, "key").unwrap();
+
+    let err = db_write::build_plan(&src, &df)
+        .and_then(|plan| db_write::apply(&src, &plan))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("NATURAL JOIN in VIEW v"), "{}", err);
+    assert_eq!(rows_of(&path, "SELECT k FROM t ORDER BY k")[0][0], "1");
+    assert_eq!(
+        rows_of(&path, "SELECT k, a, b FROM v"),
+        vec![vec!["1", "x", "p"]]
+    );
+}

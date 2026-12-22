@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The bundled SQLite is updated to 3.55.0 (rusqlite 0.44). Renaming a column that a view
+  joins on with `NATURAL JOIN` is now refused with SQLite's message, and nothing is
+  saved; SQLite 3.54 renamed it, and the view silently stopped joining on that column.
+
 ## [1.0.5] - 2026-12-08
 
 ### Changed
