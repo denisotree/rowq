@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A date column holding dates past 2262 or before 1677, such as `9999-12-31` for "no end
   date", compares with a date: those rows were left out of the answer.
 - Comparing a date column with a date in 2262–2554 or 1386–1677 no longer crashes.
+- A datetime computed row by row, such as `t + 1`, keeps its microseconds, and its
+  nanoseconds too; it was cut to milliseconds. Only when the column also holds a moment
+  past 2262 or before 1677 is it cut to microseconds.
 
 ## [1.0.5] - 2026-12-08
 

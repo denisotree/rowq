@@ -357,3 +357,69 @@ fn an_epoch_past_2262_saves_back_as_its_integer() {
         assert!(text.contains(&format!("2,{}", big)), "{}", text);
     }
 }
+
+/// The column `expr` computes over the file at `path`: its unit, and its cells as shown.
+fn computed(path: &std::path::Path, expr: &str) -> (polars::prelude::TimeUnit, Vec<String>) {
+    let mut df = load_file(path, None).unwrap();
+    let expr = rowq::data::expression::Expr::parse(expr).unwrap();
+    df.add_computed_column("made", &expr, 0).unwrap();
+    let at = df.columns.iter().position(|c| c.name == "made").unwrap();
+    let unit = match df.df.column("made").unwrap().dtype() {
+        polars::prelude::DataType::Datetime(unit, None) => *unit,
+        other => panic!("not a datetime: {other}"),
+    };
+    let cells = (0..df.df.height())
+        .map(|row| df.get_physical(row, at))
+        .collect();
+    (unit, cells)
+}
+
+/// A datetime a formula makes row by row keeps its microseconds, on both sides of 1970
+/// and past 2262, where nanoseconds end; it used to be cut to milliseconds.
+#[test]
+fn a_datetime_computed_row_by_row_keeps_its_microseconds() {
+    let path = csv(
+        "computed-us.csv",
+        "t,v\n2026-01-15 10:30:00.123456,1\n,2\n1960-01-15 10:30:00.123456,3\n9999-12-30 10:30:00.123456,4\n",
+    );
+    let (unit, cells) = computed(&path, "t + 1");
+    assert_eq!(unit, polars::prelude::TimeUnit::Microseconds);
+    assert_eq!(
+        cells,
+        [
+            "2026-01-15 10:30:01.123456",
+            "",
+            "1960-01-15 10:30:01.123456",
+            "9999-12-30 10:30:01.123456",
+        ]
+    );
+}
+
+/// Nanoseconds are kept too, by a column in nanoseconds.
+#[test]
+fn a_datetime_computed_row_by_row_keeps_its_nanoseconds() {
+    let path = csv(
+        "computed-ns.csv",
+        "time,v\n1768473000123456789,1\n1768473000000000000,2\n",
+    );
+    let (unit, cells) = computed(&path, "time + 1");
+    assert_eq!(unit, polars::prelude::TimeUnit::Nanoseconds);
+    assert_eq!(
+        cells,
+        ["2026-01-15 10:30:01.123456789", "2026-01-15 10:30:01"]
+    );
+}
+
+/// One column has one unit. When a moment beside the nanoseconds is outside the years
+/// nanoseconds reach (1677–2262), the column is in microseconds and every moment stays;
+/// what is finer than a microsecond is cut.
+#[test]
+fn nanoseconds_beside_a_far_moment_are_cut_to_microseconds() {
+    let path = csv(
+        "computed-ns-far.csv",
+        "t,v\n2026-01-15 10:30:00.123456789,1\n9999-12-30 00:00:00,2\n",
+    );
+    let (unit, cells) = computed(&path, "t + 1");
+    assert_eq!(unit, polars::prelude::TimeUnit::Microseconds);
+    assert_eq!(cells, ["2026-01-15 10:30:01.123456", "9999-12-30 00:00:01"]);
+}
