@@ -207,3 +207,53 @@ fn the_help_scrolls_to_its_last_line() {
     key(&mut app, KeyCode::Esc);
     assert_eq!(app.mode, rowq::types::AppMode::Normal);
 }
+
+/// Every cell on the row of the screen that contains `marker`, whose text is `NULL`,
+/// with whether it is drawn in italics.
+fn null_cells_on_row(app: &mut rowq::app::App, marker: &str) -> Vec<bool> {
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|f| rowq::ui::render(f, app)).unwrap();
+    let buf = terminal.backend().buffer();
+    let width = buf.area.width as usize;
+    let cells = buf.content();
+    let row = cells
+        .chunks(width)
+        .find(|r| {
+            r.iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .contains(marker)
+        })
+        .unwrap_or_else(|| panic!("no row shows {marker:?}"));
+    let text: Vec<&str> = row.iter().map(|c| c.symbol()).collect();
+    (0..text.len().saturating_sub(3))
+        .filter(|&x| text[x..x + 4].concat() == "NULL")
+        .map(|x| row[x].modifier.contains(ratatui::style::Modifier::ITALIC))
+        .collect()
+}
+
+/// A real NULL is drawn in italics so that it never reads as the text "NULL" — also
+/// on the cursor row and on marked rows, whose own styles replace the row's colours.
+#[test]
+fn a_null_stays_italic_on_the_cursor_row_and_on_marked_rows() {
+    let mut app = open("test_data/gaps.csv", "score");
+    press(&mut app, "jjj"); // David: no score
+    app.stack.active_mut().dataframe.selected_rows.insert(4); // id 5: no name, no team
+
+    let on_cursor = null_cells_on_row(&mut app, "David");
+    assert!(
+        !on_cursor.is_empty(),
+        "David's missing score is not drawn as NULL"
+    );
+    assert!(
+        on_cursor.iter().all(|&i| i),
+        "a NULL on the cursor row is not italic"
+    );
+
+    let on_marked = null_cells_on_row(&mut app, "50");
+    assert!(!on_marked.is_empty(), "row 5's gaps are not drawn as NULL");
+    assert!(
+        on_marked.iter().all(|&i| i),
+        "a NULL on a marked row is not italic"
+    );
+}
