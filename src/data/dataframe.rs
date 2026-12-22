@@ -1715,18 +1715,29 @@ impl DataFrame {
                 .cast(&polars::prelude::DataType::Date)
                 .map_err(|e| e.to_string())?
         } else if all(|v| matches!(v, Value::Datetime(_))) {
-            let stamps: Vec<Option<i64>> = values
+            let nanos: Vec<Option<i128>> = values
                 .iter()
                 .map(|v| match v {
-                    Value::Datetime(dt) => Some(temporal::micros(*dt).div_euclid(1_000)),
+                    Value::Datetime(dt) => Some(temporal::nanos(*dt)),
                     _ => None,
                 })
                 .collect();
+            // In microseconds, as everywhere else, unless that would cut a value. In
+            // nanoseconds then, if they reach every value: an `i64` of them ends in 2262,
+            // and losing a moment is worse than losing what is finer than a microsecond.
+            let finer = nanos.iter().flatten().any(|ns| ns % 1_000 != 0);
+            let reached = nanos.iter().flatten().all(|ns| i64::try_from(*ns).is_ok());
+            let (unit, scale) = if finer && reached {
+                (TimeUnit::Nanoseconds, 1)
+            } else {
+                (TimeUnit::Microseconds, 1_000)
+            };
+            let stamps: Vec<Option<i64>> = nanos
+                .iter()
+                .map(|ns| ns.map(|ns| ns.div_euclid(scale) as i64))
+                .collect();
             Series::new(name.into(), stamps)
-                .cast(&polars::prelude::DataType::Datetime(
-                    TimeUnit::Milliseconds,
-                    None,
-                ))
+                .cast(&polars::prelude::DataType::Datetime(unit, None))
                 .map_err(|e| e.to_string())?
         } else {
             let texts: Vec<Option<String>> = values
