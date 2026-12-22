@@ -73,7 +73,6 @@ src/
   ui/             — ratatui rendering (table, charts, popups, bars)
 docs/
   en/, ru/        — user guides in English and Russian
-  dev/            — design specs and plans
 packaging/        — Homebrew, Debian, APT and AUR packaging files
 tests/            — integration tests
 test_data/        — fixture files for tests
