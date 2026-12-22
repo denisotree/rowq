@@ -12,6 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The bundled SQLite is updated to 3.55.0 (rusqlite 0.44). Renaming a column that a view
   joins on with `NATURAL JOIN` is now refused with SQLite's message, and nothing is
   saved; SQLite 3.54 renamed it, and the view silently stopped joining on that column.
+- Dates are computed with jiff instead of chrono, which is unmaintained
+  (RUSTSEC-2026-0543). `date_format` takes the same patterns as before. chrono is still
+  linked: Polars and Arrow, which DuckDB returns its data in, depend on it.
+- In formulas evaluated row by row, dates end with year 9999: a later one is NULL, or
+  stays text. Formulas that run vectorised still give it, so the two differ there. A
+  spreadsheet date past 9999 shows as its serial number.
+- A time with a second of 60 reads as the start of the next minute, as it already did when
+  a column was converted to Datetime.
+- In the library, `Value::Date` and `Value::Datetime` hold jiff's `civil::Date` and
+  `civil::DateTime`, and `data::DATETIME_FORMATS` is gone.
+
+### Fixed
+
+- A date column holding dates past 2262 or before 1677, such as `9999-12-31` for "no end
+  date", compares with a date: those rows were left out of the answer.
+- Comparing a date column with a date in 2262–2554 or 1386–1677 no longer crashes.
 
 ## [1.0.5] - 2026-12-08
 

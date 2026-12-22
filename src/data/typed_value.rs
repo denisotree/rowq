@@ -17,8 +17,7 @@
 //! purpose: a string is not a route into a Date or Datetime column here — that is
 //! why `col_date_from_str` computes days-since-epoch itself instead of casting text.
 
-use chrono::{NaiveDate, NaiveDateTime};
-
+use crate::data::temporal;
 use crate::types::ColumnType;
 
 /// One parsed cell, in the shape the column's series is built from.
@@ -88,49 +87,19 @@ pub fn parse_typed_value(raw: &str, col_type: ColumnType) -> Result<Option<Typed
             TypedCell::F64(if bracketed { -n.abs() } else { n })
         }
 
-        ColumnType::Date => {
-            TypedCell::DateDays(parse_date_days(s).ok_or("not a date (YYYY-MM-DD)")?)
-        }
+        ColumnType::Date => TypedCell::DateDays(
+            temporal::parse_date_part(s)
+                .map(temporal::days)
+                .ok_or("not a date (YYYY-MM-DD)")?,
+        ),
 
         ColumnType::Datetime => TypedCell::DatetimeMicros(
-            parse_datetime_micros(s).ok_or("not a date and time (YYYY-MM-DD HH:MM:SS)")?,
+            temporal::parse_moment(s)
+                .map(temporal::micros)
+                .ok_or("not a date and time (YYYY-MM-DD HH:MM:SS)")?,
         ),
     };
     Ok(Some(cell))
-}
-
-/// Days since the epoch, trying the same formats as `DataFrame::col_date_from_str`.
-fn parse_date_days(s: &str) -> Option<i32> {
-    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)?;
-    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        return Some((d - epoch).num_days() as i32);
-    }
-    for fmt in crate::data::DATETIME_FORMATS {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {
-            return Some((dt.date() - epoch).num_days() as i32);
-        }
-    }
-    None
-}
-
-/// Microseconds since the epoch, matching `DataFrame::col_datetime_from_str`.
-fn parse_datetime_micros(s: &str) -> Option<i64> {
-    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)?.and_hms_opt(0, 0, 0)?;
-    for fmt in crate::data::DATETIME_FORMATS {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {
-            let diff = dt - epoch;
-            return diff
-                .num_microseconds()
-                .or_else(|| diff.num_seconds().checked_mul(1_000_000));
-        }
-    }
-    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        let diff = d.and_hms_opt(0, 0, 0)? - epoch;
-        return diff
-            .num_microseconds()
-            .or_else(|| diff.num_seconds().checked_mul(1_000_000));
-    }
-    None
 }
 
 #[cfg(test)]

@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use std::path::Path;
 
 pub fn load_directory(dir: &Path) -> Result<DataFrame> {
-    use chrono::{DateTime, Local};
     use std::fs;
 
     if !dir.is_dir() {
@@ -60,10 +59,7 @@ pub fn load_directory(dir: &Path) -> Result<DataFrame> {
         let mod_time = meta
             .modified()
             .ok()
-            .map(|t| {
-                let dt: DateTime<Local> = t.into();
-                dt.format("%Y-%m-%d %H:%M:%S").to_string()
-            })
+            .map(crate::data::temporal::local_text)
             .unwrap_or_default();
         let ext = path
             .extension()
@@ -96,8 +92,6 @@ pub fn load_directory(dir: &Path) -> Result<DataFrame> {
 pub fn load_files_list(
     paths: &[std::path::PathBuf],
 ) -> Result<(DataFrame, Vec<std::path::PathBuf>)> {
-    use chrono::{DateTime, Local};
-
     let supported_exts: HashSet<&str> = [
         "csv", "tsv", "txt", "json", "jsonl", "ndjson", "ldjson", "yaml", "yml", "toml", "parquet",
         "xlsx", "xls", "db", "sqlite", "sqlite3", "duckdb", "ddb",
@@ -131,10 +125,7 @@ pub fn load_files_list(
         let mod_time = meta
             .modified()
             .ok()
-            .map(|t| {
-                let dt: DateTime<Local> = t.into();
-                dt.format("%Y-%m-%d %H:%M:%S").to_string()
-            })
+            .map(crate::data::temporal::local_text)
             .unwrap_or_default();
         let ext = abs
             .extension()

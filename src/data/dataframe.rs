@@ -1,7 +1,7 @@
 use crate::data::aggregator::AggregatorKind;
 use crate::data::column::ColumnMeta;
+use crate::data::temporal;
 use crate::types::ColumnType;
-use chrono::{NaiveDate, NaiveDateTime};
 use polars::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -316,7 +316,7 @@ impl DataFrame {
             AnyValue::UInt64(i) => i.to_string(),
             AnyValue::Float32(f) => f.to_string(),
             AnyValue::Float64(f) => f.to_string(),
-            // No zone: chrono's own text, which shows a fraction only when there is one —
+            // No zone: rowq's own text, which shows a fraction only when there is one —
             // the same text the row-by-row evaluator gives, at every unit.
             AnyValue::Datetime(v, tu, None) => {
                 let nanos = match tu {
@@ -324,10 +324,8 @@ impl DataFrame {
                     TimeUnit::Microseconds => v.checked_mul(1_000),
                     TimeUnit::Milliseconds => v.checked_mul(1_000_000),
                 };
-                match nanos {
-                    Some(ns) => chrono::DateTime::from_timestamp_nanos(ns)
-                        .naive_utc()
-                        .to_string(),
+                match nanos.and_then(|ns| temporal::from_nanos(ns.into())) {
+                    Some(dt) => temporal::datetime_text(dt),
                     None => format!("{}", val),
                 }
             }
@@ -1089,22 +1087,10 @@ impl DataFrame {
     fn col_date_from_str(
         series: &polars::prelude::Column,
     ) -> Result<polars::prelude::Column, String> {
-        let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
         let str_ca = series.str().map_err(|e| e.to_string())?;
         let days: Vec<Option<i32>> = str_ca
             .iter()
-            .map(|opt_s| {
-                let s = opt_s?.trim();
-                if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-                    return Some((d - epoch).num_days() as i32);
-                }
-                for fmt in crate::data::DATETIME_FORMATS {
-                    if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {
-                        return Some((dt.date() - epoch).num_days() as i32);
-                    }
-                }
-                None
-            })
+            .map(|opt_s| temporal::parse_date_part(opt_s?.trim()).map(temporal::days))
             .collect();
         Ok(Column::from(
             Series::new(series.name().clone(), days)
@@ -1116,31 +1102,10 @@ impl DataFrame {
     fn col_datetime_from_str(
         series: &polars::prelude::Column,
     ) -> Result<polars::prelude::Column, String> {
-        let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap();
         let str_ca = series.str().map_err(|e| e.to_string())?;
         let micros: Vec<Option<i64>> = str_ca
             .iter()
-            .map(|opt_s| {
-                let s = opt_s?.trim();
-                for fmt in crate::data::DATETIME_FORMATS {
-                    if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {
-                        let diff = dt - epoch;
-                        return diff
-                            .num_microseconds()
-                            .or_else(|| diff.num_seconds().checked_mul(1_000_000));
-                    }
-                }
-                if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-                    let diff = d.and_hms_opt(0, 0, 0).unwrap() - epoch;
-                    return diff
-                        .num_microseconds()
-                        .or_else(|| diff.num_seconds().checked_mul(1_000_000));
-                }
-                None
-            })
+            .map(|opt_s| temporal::parse_moment(opt_s?.trim()).map(temporal::micros))
             .collect();
         Ok(Column::from(
             Series::new(series.name().clone(), micros)
@@ -1156,25 +1121,9 @@ impl DataFrame {
         name: polars::prelude::PlSmallStr,
         backup: &[Option<String>],
     ) -> Result<polars::prelude::Column, String> {
-        let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap();
         let micros: Vec<Option<i64>> = backup
             .iter()
-            .map(|opt_s| {
-                opt_s.as_ref().and_then(|s| {
-                    for fmt in crate::data::DATETIME_FORMATS {
-                        if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {
-                            let diff = dt - epoch;
-                            return diff
-                                .num_microseconds()
-                                .or_else(|| diff.num_seconds().checked_mul(1_000_000));
-                        }
-                    }
-                    None
-                })
-            })
+            .map(|opt_s| temporal::parse_datetime(opt_s.as_ref()?).map(temporal::micros))
             .collect();
         Ok(Column::from(
             Series::new(name, micros)
@@ -1755,23 +1704,30 @@ impl DataFrame {
             let flags: Vec<Option<bool>> = values.iter().map(Value::as_bool).collect();
             Series::new(name.into(), flags)
         } else if all(|v| matches!(v, Value::Date(_))) {
-            let dates: Vec<Option<chrono::NaiveDate>> = values
+            let dates: Vec<Option<i32>> = values
                 .iter()
                 .map(|v| match v {
-                    Value::Date(d) => Some(*d),
+                    Value::Date(d) => Some(temporal::days(*d)),
                     _ => None,
                 })
                 .collect();
             Series::new(name.into(), dates)
+                .cast(&polars::prelude::DataType::Date)
+                .map_err(|e| e.to_string())?
         } else if all(|v| matches!(v, Value::Datetime(_))) {
-            let stamps: Vec<Option<chrono::NaiveDateTime>> = values
+            let stamps: Vec<Option<i64>> = values
                 .iter()
                 .map(|v| match v {
-                    Value::Datetime(dt) => Some(*dt),
+                    Value::Datetime(dt) => Some(temporal::micros(*dt).div_euclid(1_000)),
                     _ => None,
                 })
                 .collect();
             Series::new(name.into(), stamps)
+                .cast(&polars::prelude::DataType::Datetime(
+                    TimeUnit::Milliseconds,
+                    None,
+                ))
+                .map_err(|e| e.to_string())?
         } else {
             let texts: Vec<Option<String>> = values
                 .iter()

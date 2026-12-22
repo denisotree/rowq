@@ -663,7 +663,6 @@ dependencies = [
  "atoi_simd",
  "byteorder",
  "cfb",
- "chrono",
  "codepage",
  "encoding_rs",
  "fast-float2",
@@ -741,10 +740,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -4250,7 +4247,6 @@ version = "1.0.5"
 dependencies = [
  "arboard",
  "calamine",
- "chrono",
  "clap",
  "color-eyre",
  "crossterm",
@@ -4260,6 +4256,7 @@ dependencies = [
  "jaq-core",
  "jaq-json",
  "jaq-std",
+ "jiff",
  "libc",
  "libduckdb-sys",
  "libm",

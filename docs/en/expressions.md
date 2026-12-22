@@ -138,7 +138,7 @@ ln(requests + 1)
 | `today()` | Current date, in UTC |
 | `now()` | Current datetime, in UTC — the clock the columns are held in |
 | `date(s)` | Parse a value into a date |
-| `date_format(d, fmt)` | Format a date with a `chrono`/`strftime` pattern |
+| `date_format(d, fmt)` | Format a date with a `strftime` pattern, as `%Y-%m-%d %H:%M` |
 | `from_epoch(x, unit)` | Integer seconds, milliseconds, microseconds or nanoseconds since 1970 (`"s"`, `"ms"`, `"us"`, `"ns"`) as a UTC datetime |
 | `time_bucket(dt, width)` | The start of the bucket `dt` falls in; `width` is a whole number of `s`, `m`, `h` or `d`, as `"10m"` or `"1h"` |
 

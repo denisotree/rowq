@@ -1,4 +1,5 @@
-use chrono::{Datelike, NaiveDate, NaiveDateTime, Timelike};
+use crate::data::temporal;
+use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -8,8 +9,8 @@ pub enum Value {
     Number(f64),
     String(String),
     Boolean(bool),
-    Date(NaiveDate),
-    Datetime(NaiveDateTime),
+    Date(Date),
+    Datetime(DateTime),
     Null,
 }
 
@@ -42,8 +43,8 @@ impl std::fmt::Display for Value {
             Value::Number(n) => write!(f, "{}", n),
             Value::String(s) => write!(f, "{}", s),
             Value::Boolean(b) => write!(f, "{}", b),
-            Value::Date(d) => write!(f, "{}", d),
-            Value::Datetime(dt) => write!(f, "{}", dt),
+            Value::Date(d) => f.write_str(&temporal::date_text(*d)),
+            Value::Datetime(dt) => f.write_str(&temporal::datetime_text(*dt)),
             Value::Null => write!(f, "Null"),
         }
     }
@@ -220,7 +221,7 @@ fn is_text(e: &Expr, schema: Option<&polars::prelude::Schema>) -> bool {
 }
 
 /// A value as the text the row-by-row path makes of it.  A datetime cast to text
-/// carries its unit's fraction (`11:10:00.000`); chrono's `%.f` shows one only when
+/// carries its unit's fraction (`11:10:00.000`); `%.f` shows one only when
 /// there is one, as the table does.
 fn as_text(
     e: &Expr,
@@ -329,6 +330,10 @@ fn bucket_nanos(w: &str) -> Option<i64> {
     })
 }
 
+/// The last second Polars can show, `+262142-12-31 23:59:59`: past it, it panics. Its
+/// limit, not the one of the dates the row-by-row path computes with, which is year 9999.
+const POLARS_LAST_SECOND: i64 = 8_210_266_876_799;
+
 /// `integral`: `x` is whole numbers already, scaled and cast in integers — a float
 /// holds only 15–16 digits, and a nanosecond epoch has 19.
 /// The type a Polars expression comes out as over a table of `schema` — run on one
@@ -365,7 +370,7 @@ pub(crate) fn epoch_to_datetime(
     // A count of ticks past what a datetime can hold is NULL — beyond it Polars cannot
     // show the value, and panics trying.
     let held = |ticks: polars::lazy::dsl::Expr, per_second: i64| {
-        let most = chrono::DateTime::<chrono::Utc>::MAX_UTC.timestamp() * per_second;
+        let most = POLARS_LAST_SECOND * per_second;
         polars::lazy::dsl::when(ticks.clone().abs().lt_eq(polars::lazy::dsl::lit(most)))
             .then(ticks)
             .otherwise(polars::lazy::dsl::lit(polars::prelude::Null {}).cast(DataType::Int64))
@@ -535,12 +540,11 @@ impl Expr {
                     "round" => {
                         round_places(args)?;
                     }
-                    // A pattern chrono cannot read is refused here rather than answered
+                    // A pattern that is not one is refused here rather than answered
                     // with NULLs on one path and an error on the other.
                     "date_format" => {
                         if let Some(Expr::Literal(Value::String(fmt))) = args.get(1) {
-                            use chrono::format::{Item, StrftimeItems};
-                            if StrftimeItems::new(fmt).any(|i| matches!(i, Item::Error)) {
+                            if !temporal::is_pattern(fmt) {
                                 return Err(format!(
                                     "date_format(): '{}' holds a directive that is not one; \
                                      see the strftime directives, as %Y-%m-%d %H:%M",
@@ -690,14 +694,15 @@ impl Expr {
                 Value::Number(n) => Ok(polars::lazy::dsl::lit(*n)),
                 Value::String(s) => Ok(polars::lazy::dsl::lit(s.clone())),
                 Value::Boolean(b) => Ok(polars::lazy::dsl::lit(*b)),
-                Value::Date(d) => Ok(polars::lazy::dsl::lit(*d)),
+                Value::Date(d) => Ok(date_literal(*d)),
                 // In microseconds: a nanosecond literal, Polars' own, cannot hold a moment
                 // past 2262 or before 1677, and an SCD's `9999-12-31` is one.
-                Value::Datetime(dt) => Ok(polars::lazy::dsl::lit(dt.and_utc().timestamp_micros())
-                    .cast(polars::prelude::DataType::Datetime(
+                Value::Datetime(dt) => Ok(polars::lazy::dsl::lit(temporal::micros(*dt)).cast(
+                    polars::prelude::DataType::Datetime(
                         polars::prelude::TimeUnit::Microseconds,
                         None,
-                    ))),
+                    ),
+                )),
                 Value::Null => Ok(polars::lazy::dsl::lit(polars::prelude::Null {})),
             },
             Expr::BinOp { op, left, right } => {
@@ -1038,13 +1043,13 @@ impl Expr {
                             return add_days(*d, -*days);
                         }
                         if let (Value::Date(d1), Value::Date(d2)) = (&l, &r) {
-                            return Value::Number((*d1 - *d2).num_days() as f64);
+                            return Value::Number(days_between(*d1, *d2));
                         }
                         if let (Value::Datetime(dt), Value::Number(secs)) = (&l, &r) {
                             return add_seconds(*dt, -*secs);
                         }
                         if let (Value::Datetime(dt1), Value::Datetime(dt2)) = (&l, &r) {
-                            return Value::Number((*dt1 - *dt2).num_seconds() as f64);
+                            return Value::Number(temporal::seconds_between(*dt1, *dt2) as f64);
                         }
                     }
                     _ => {}
@@ -1102,10 +1107,10 @@ impl Expr {
                     }
                 } else if op == &Op::Sub {
                     if let (Value::Date(d1), Value::Date(d2)) = (&l, &r) {
-                        return Value::Number((*d1 - *d2).num_days() as f64);
+                        return Value::Number(days_between(*d1, *d2));
                     }
                     if let (Value::Datetime(dt1), Value::Datetime(dt2)) = (&l, &r) {
-                        return Value::Number((*dt1 - *dt2).num_seconds() as f64);
+                        return Value::Number(temporal::seconds_between(*dt1, *dt2) as f64);
                     }
                     Value::Null
                 } else {
@@ -1361,43 +1366,35 @@ impl Expr {
                         const DAY: i64 = 86_400_000_000_000;
                         match &evaluated_args[0] {
                             Value::Datetime(dt) => {
-                                let at = dt.and_utc();
-                                let ns = at.timestamp() as i128 * 1_000_000_000
-                                    + at.timestamp_subsec_nanos() as i128;
+                                let ns = temporal::nanos(*dt);
                                 from_nanos(ns - ns.rem_euclid(step as i128))
                             }
                             // A date is a whole day: a width of whole days buckets it, a
                             // narrower one leaves it as it is — as Polars does.
                             Value::Date(d) if step % DAY == 0 => {
-                                let days = step / DAY;
-                                let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
-                                let n = (*d - epoch).num_days();
-                                Value::Date(epoch + chrono::Duration::days(n - n.rem_euclid(days)))
+                                let past = i64::from(temporal::days(*d)).rem_euclid(step / DAY);
+                                temporal::add_days(*d, -past).map_or(Value::Null, Value::Date)
                             }
                             Value::Date(d) => Value::Date(*d),
                             _ => Value::Null,
                         }
                     }
                     // UTC, as every datetime column is held and shown.
-                    "today" => Value::Date(chrono::Utc::now().naive_utc().date()),
-                    "now" => Value::Datetime(chrono::Utc::now().naive_utc()),
+                    "today" => Value::Date(temporal::now().date()),
+                    "now" => Value::Datetime(temporal::now()),
                     "date_format" => {
                         if evaluated_args.len() == 2 {
                             if let (Value::String(fmt), v) =
                                 (&evaluated_args[1], &evaluated_args[0])
                             {
-                                // `to_string` panics on a pattern chrono cannot format.
-                                use std::fmt::Write;
-                                let mut out = String::new();
-                                let written = match v {
-                                    Value::Date(d) => write!(out, "{}", d.format(fmt)),
-                                    Value::Datetime(dt) => write!(out, "{}", dt.format(fmt)),
-                                    _ => return Value::Null,
+                                let text = match v {
+                                    Value::Date(d) => temporal::format(fmt, *d, None),
+                                    Value::Datetime(dt) => {
+                                        temporal::format(fmt, dt.date(), Some(dt.time()))
+                                    }
+                                    _ => None,
                                 };
-                                return match written {
-                                    Ok(()) => Value::String(out),
-                                    Err(_) => Value::Null,
-                                };
+                                return text.map_or(Value::Null, Value::String);
                             }
                         }
                         Value::Null
@@ -1408,19 +1405,8 @@ impl Expr {
                                 Value::Datetime(dt) => return Value::Date(dt.date()),
                                 Value::Date(d) => return Value::Date(*d),
                                 Value::String(s) => {
-                                    // Try parsing as Date directly
-                                    if let Ok(d) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                                    {
-                                        return Value::Date(d);
-                                    }
-                                    // Try parsing as Datetime, extract date
-                                    for fmt in crate::data::DATETIME_FORMATS {
-                                        if let Ok(dt) =
-                                            chrono::NaiveDateTime::parse_from_str(s, fmt)
-                                        {
-                                            return Value::Date(dt.date());
-                                        }
-                                    }
+                                    return temporal::parse_date_part(s)
+                                        .map_or(Value::Null, Value::Date)
                                 }
                                 _ => return Value::Null,
                             }
@@ -1471,18 +1457,27 @@ fn infer(text: &str) -> Value {
     }
 }
 
-/// `date + days`, or NULL past the calendar's range, where chrono panics.
-fn add_days(d: NaiveDate, days: f64) -> Value {
-    chrono::TimeDelta::try_days(days as i64)
-        .and_then(|delta| d.checked_add_signed(delta))
-        .map_or(Value::Null, Value::Date)
+/// `date + days`, or NULL past the calendar's range.
+fn add_days(d: Date, days: f64) -> Value {
+    temporal::add_days(d, days as i64).map_or(Value::Null, Value::Date)
 }
 
-/// `datetime + seconds`, or NULL past the calendar's range, where chrono panics.
-fn add_seconds(dt: NaiveDateTime, secs: f64) -> Value {
-    chrono::TimeDelta::try_seconds(secs as i64)
-        .and_then(|delta| dt.checked_add_signed(delta))
-        .map_or(Value::Null, Value::Datetime)
+/// `datetime + seconds`, or NULL past the calendar's range.
+fn add_seconds(dt: DateTime, secs: f64) -> Value {
+    temporal::add_seconds(dt, secs as i64).map_or(Value::Null, Value::Datetime)
+}
+
+/// Days from `b` to `a`.
+fn days_between(a: Date, b: Date) -> f64 {
+    f64::from(temporal::days(a) - temporal::days(b))
+}
+
+/// A date for Polars to compare a column with: the moment it starts. In microseconds, as
+/// a datetime literal is: in nanoseconds a column's `9999-12-31` compared as NULL.
+fn date_literal(d: Date) -> polars::lazy::dsl::Expr {
+    use polars::prelude::{Scalar, TimeUnit};
+    let midnight = temporal::micros(d.to_datetime(Time::midnight()));
+    polars::lazy::dsl::lit(Scalar::new_datetime(midnight, TimeUnit::Microseconds, None))
 }
 
 /// Text that reads as a date or a datetime, as one; any other value unchanged.  A
@@ -1516,19 +1511,14 @@ fn values_equal(l: &Value, r: &Value) -> bool {
 
 /// The moment `ns` nanoseconds from the epoch, or NULL past what a datetime holds.
 fn from_nanos(ns: i128) -> Value {
-    let secs = ns.div_euclid(1_000_000_000);
-    let sub = ns.rem_euclid(1_000_000_000) as u32;
-    i64::try_from(secs)
-        .ok()
-        .and_then(|s| chrono::DateTime::from_timestamp(s, sub))
-        .map_or(Value::Null, |dt| Value::Datetime(dt.naive_utc()))
+    temporal::from_nanos(ns).map_or(Value::Null, Value::Datetime)
 }
 
 /// A date as the moment it starts, so it compares with a datetime as Polars compares
 /// them; anything else as it is.
 fn at_midnight(v: &Value) -> Value {
     match v {
-        Value::Date(d) => Value::Datetime(d.and_hms_opt(0, 0, 0).expect("midnight exists")),
+        Value::Date(d) => Value::Datetime(d.to_datetime(Time::midnight())),
         other => other.clone(),
     }
 }
@@ -1563,26 +1553,13 @@ fn cached_regex(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
 
 /// A date (`YYYY-MM-DD`) or a datetime in one of the forms a cell takes.
 pub(crate) fn parse_temporal(text: &str) -> Option<Value> {
-    if let Ok(d) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+    if let Some(d) = temporal::parse_date(text) {
         return Some(Value::Date(d));
     }
-    for fmt in ["%Y-%m-%d %H:%M:%S%.f%#z", "%Y-%m-%dT%H:%M:%S%.f%#z"] {
-        if let Ok(dt) = chrono::DateTime::parse_from_str(text, fmt) {
-            // The instant, in UTC: the columns it is compared with are held that way.
-            return Some(Value::Datetime(dt.naive_utc()));
-        }
-    }
-    for fmt in [
-        "%Y-%m-%d %H:%M:%S%.f",
-        "%Y-%m-%dT%H:%M:%S%.f",
-        "%Y-%m-%d %H:%M:%S",
-        "%Y-%m-%dT%H:%M:%S",
-    ] {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(text, fmt) {
-            return Some(Value::Datetime(dt));
-        }
-    }
-    None
+    // With an offset, the instant in UTC: the columns it is compared with are held so.
+    temporal::parse_offset_datetime(text)
+        .or_else(|| temporal::parse_datetime(text))
+        .map(Value::Datetime)
 }
 
 /// How deep a formula may nest. Parsing, evaluating and dropping one all recurse, and
@@ -2478,7 +2455,7 @@ mod tests {
         );
         assert_eq!(
             at("when - 1", 0),
-            Value::Date(NaiveDate::from_ymd_opt(2026, 1, 14).unwrap())
+            Value::Date(jiff::civil::date(2026, 1, 14))
         );
     }
 
@@ -2498,7 +2475,9 @@ mod tests {
 
     #[test]
     fn a_date_compares_with_text_that_reads_as_one() {
-        let d = Series::new("d".into(), [NaiveDate::from_ymd_opt(2026, 1, 15)]);
+        let d = Series::new("d".into(), ["2026-01-15"])
+            .cast(&polars::prelude::DataType::Date)
+            .unwrap();
         let mut df = crate::data::dataframe::DataFrame::empty();
         df.df = polars::prelude::DataFrame::new_infer_height(vec![d.into()]).unwrap();
         let lookup: HashMap<&str, usize> = [("d", 0)].into_iter().collect();
@@ -2537,8 +2516,8 @@ mod tests {
         assert_eq!(at("contains(name, '^N')", 1), Value::Null);
     }
 
-    /// Past the calendar's range there is no answer.  chrono panics there, and the
-    /// TUI has no boundary to catch it: the whole app went down.
+    /// Past the calendar's range there is no answer.  Unchecked arithmetic panics there,
+    /// and the TUI has no boundary to catch it: the whole app went down.
     #[test]
     fn date_arithmetic_out_of_range_is_null() {
         let (df, lookup) = codes();
@@ -2549,7 +2528,7 @@ mod tests {
         assert_eq!(at("when + 100000000000000000000", 1), Value::Null);
     }
 
-    /// A pattern chrono cannot format has no answer; `to_string` panicked on it.
+    /// A pattern that is not one has no answer.
     #[test]
     fn date_format_with_a_bad_pattern_is_refused() {
         assert!(Expr::parse("date_format(when, '%Q')").is_err());
@@ -2779,14 +2758,110 @@ mod tests {
         }
     }
 
+    /// The vectorised path keeps every second Polars can show; row by row the calendar
+    /// ends with year 9999.
+    #[test]
+    fn from_epoch_ends_where_each_path_does() {
+        let last = POLARS_LAST_SECOND;
+        let year_9999 = 253_402_300_799;
+        let (df, lookup) = frame_of(vec![Series::new(
+            "e".into(),
+            [year_9999, year_9999 + 1, last, last + 1],
+        )]);
+        let (fast, slow) = shown_on_both_paths("year(from_epoch(e, \"s\"))", &df, &lookup);
+        assert_eq!(fast, ["9999", "10000", "262142", ""]);
+        assert_eq!(slow, ["9999", "", "", ""]);
+    }
+
+    /// Compared in nanoseconds, a date past 2262 or before 1677 was NULL in a column, and a
+    /// panic as a literal.
+    #[test]
+    fn a_date_past_2262_or_before_1677_compares_on_both_paths() {
+        let d = Series::new("d".into(), ["2026-01-15", "2400-01-01", "1500-01-01"])
+            .cast(&polars::prelude::DataType::Date)
+            .unwrap();
+        let (df, lookup) = frame_of(vec![d]);
+        use polars::prelude::IntoLazy;
+        for (literal, want) in [
+            ("2300-01-01", [true, false, true]),
+            ("1600-01-01", [false, false, true]),
+            ("9999-12-31", [true, true, true]),
+            ("2026-01-16", [true, false, true]),
+        ] {
+            let less = Expr::BinOp {
+                op: Op::Lt,
+                left: Box::new(Expr::ColumnRef("d".into())),
+                right: Box::new(Expr::Literal(parse_temporal(literal).unwrap())),
+            };
+            let lowered = less
+                .to_polars_expr_with(Some(df.df.schema().as_ref()))
+                .unwrap();
+            let out = df.df.clone().lazy().select([lowered.alias("m")]);
+            let out = out.collect().unwrap();
+            let fast: Vec<_> = out.column("m").unwrap().bool().unwrap().iter().collect();
+            assert_eq!(fast, want.map(Some), "{literal} on polars");
+            for (row, want) in want.into_iter().enumerate() {
+                let slow = less.eval(row, &lookup, &df);
+                assert_eq!(slow, Value::Boolean(want), "{literal} row by row");
+            }
+        }
+    }
+
+    /// Polars formats with chrono, the row-by-row path with rowq's own patterns: every
+    /// directive, with every padding, has to come out the same.
+    #[test]
+    fn date_format_agrees_on_both_paths_for_every_directive() {
+        use polars::prelude::{DataType, TimeUnit};
+        let t = Series::new(
+            "t".into(),
+            [
+                "2026-01-04 00:05:09",
+                "2024-12-30 12:00:00.5",
+                "2021-01-01 23:59:59.000120",
+                "1969-07-20 20:17:40.123456",
+                "0044-03-15 09:08:07",
+                "9999-12-31 11:59:59",
+            ]
+            .map(|t| temporal::micros(temporal::parse_datetime(t).unwrap())),
+        )
+        .cast(&DataType::Datetime(TimeUnit::Microseconds, None))
+        .unwrap();
+        let mut d = t.cast(&DataType::Date).unwrap();
+        d.rename("d".into());
+        let (df, lookup) = frame_of(vec![t, d]);
+
+        let of_a_date = [
+            "Y", "C", "y", "G", "g", "q", "m", "d", "e", "U", "W", "V", "w", "u", "j",
+        ];
+        let of_a_time = ["H", "k", "I", "l", "M", "S", "f", "s"];
+        let words_of_a_date = ["a", "A", "b", "B", "h", "D", "x", "F", "v", "t", "n", "%"];
+        let words_of_a_time = [
+            "p", "P", "R", "T", "X", "r", "c", ".f", ".3f", ".6f", ".9f", "3f", "6f", "9f",
+        ];
+        let padded = |ds: &[&str]| -> Vec<String> {
+            ds.iter()
+                .flat_map(|d| ["", "-", "_", "0"].map(|pad| format!("%{pad}{d}")))
+                .collect()
+        };
+        let plain = |ds: &[&str]| -> Vec<String> { ds.iter().map(|d| format!("%{d}")).collect() };
+
+        let dates = [padded(&of_a_date), plain(&words_of_a_date)].concat();
+        let times = [padded(&of_a_time), plain(&words_of_a_time)].concat();
+        for (column, patterns) in [("t", [dates.clone(), times].concat()), ("d", dates)] {
+            for pattern in patterns {
+                let expr = format!("date_format({column}, \"[{pattern}] é\")");
+                let (fast, slow) = shown_on_both_paths(&expr, &df, &lookup);
+                assert_eq!(fast, slow, "{expr}");
+                assert!(slow.iter().all(|s| s.ends_with("] é")), "{expr}: {slow:?}");
+            }
+        }
+    }
+
     /// A moment written with an offset is that instant in UTC, as every datetime
     /// column is held.
     #[test]
     fn an_offset_literal_is_read_as_utc() {
-        let want = NaiveDate::from_ymd_opt(2024, 1, 1)
-            .unwrap()
-            .and_hms_opt(7, 0, 0)
-            .unwrap();
+        let want = jiff::civil::datetime(2024, 1, 1, 7, 0, 0, 0);
         for text in ["2024-01-01T10:00:00+03:00", "2024-01-01 10:00:00+03:00"] {
             assert_eq!(
                 parse_temporal(text),
