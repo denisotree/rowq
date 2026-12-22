@@ -506,3 +506,143 @@ fn seconds_are_added_alike_over_text_and_over_datetimes() {
         }
     }
 }
+
+/// A table whose `t`, `u` are datetimes and `d`, `e` dates, as Parquet holds them, with a
+/// key to group by and a column of durations.
+fn moments_parquet(name: &str) -> PathBuf {
+    use polars::prelude::*;
+    let t = [1_768_473_000_123_456i64, 1_768_473_010_000_000];
+    let u = [1_768_472_999_623_456i64, 1_768_473_000_000_000];
+    let of = |name: &str, ticks: &[i64], dtype: DataType| -> Column {
+        Series::new(name.into(), ticks).cast(&dtype).unwrap().into()
+    };
+    let micros = || DataType::Datetime(TimeUnit::Microseconds, None);
+    let mut df = DataFrame::new_infer_height(vec![
+        Series::new("g".into(), ["a", "a"]).into(),
+        of("t", &t, micros()),
+        of("u", &u, micros()),
+        of("d", &[20_468, 20_470], DataType::Date),
+        of("e", &[20_461, 20_461], DataType::Date),
+        of(
+            "k",
+            &[500_000, 4_000_000],
+            DataType::Duration(TimeUnit::Microseconds),
+        ),
+    ])
+    .unwrap();
+    let path = tmp(name);
+    ParquetWriter::new(std::fs::File::create(&path).unwrap())
+        .finish(&mut df)
+        .unwrap();
+    path
+}
+
+/// A query gives the difference inside a formula in seconds — days between dates — whether
+/// the file is loaded or streamed.
+#[test]
+fn a_query_computes_with_a_difference_of_moments() {
+    let path = moments_parquet("query-difference.parquet");
+    let formulas = [
+        ("(t - u) / 2", json!([0.25, 5.0])),
+        ("if(t - u > 100, 1, 0)", json!([0, 0])),
+        ("t - u", json!([0.5, 10.0])),
+        ("d - e", json!([7.0, 9.0])),
+        ("(d - e) / 2", json!([3.5, 4.5])),
+        ("text((t - u) * 2)", json!(["1", "20"])),
+        ("k / 2", json!([0.25, 2.0])),
+        ("k", json!([0.5, 4.0])),
+        ("text(k)", json!(["500ms", "4s"])),
+        ("t - min(u)", json!([0.5, 10.376544])),
+        (
+            "u + (t - u)",
+            json!(["2026-01-15 10:30:00.123456", "2026-01-15 10:30:10"]),
+        ),
+    ];
+    for stream_from in [0, u64::MAX] {
+        for (formula, want) in &formulas {
+            let mut server = Server {
+                stream_from: Some(stream_from),
+                ..Server::new()
+            };
+            let out = call(
+                &mut server,
+                "rowq_query",
+                json!({"source": path, "ops": [
+                    {"compute": {"name": "made", "expr": formula}}, {"select": ["made"]}]}),
+            );
+            let got = json!([out["rows"][0][0], out["rows"][1][0]]);
+            assert_eq!(&got, want, "{formula}, streamed from {stream_from}: {out}");
+        }
+    }
+}
+
+/// The columns of a CSV a formula has turned into datetimes.
+#[test]
+fn a_difference_of_computed_datetimes_is_in_seconds_inside_a_formula() {
+    let path = csv(
+        "computed-inside.csv",
+        "t,u\n2026-01-15 10:30:00.123456,2026-01-15 10:29:59.623456\n",
+    );
+    let out = call(
+        &mut Server::new(),
+        "rowq_query",
+        json!({"source": path, "ops": [
+            {"compute": {"name": "tt", "expr": "t + 0"}},
+            {"compute": {"name": "uu", "expr": "u + 0"}},
+            {"compute": {"name": "half", "expr": "(tt - uu) / 2"}},
+            {"compute": {"name": "long", "expr": "if(tt - uu > 100, 1, 0)"}},
+            {"select": ["half", "long"]},
+        ]}),
+    );
+    assert_eq!(out["rows"][0], json!([0.25, 0]), "{}", out);
+}
+
+/// Rows picked by a formula, groups of a computed difference, and a pivot's formula.
+#[test]
+fn filters_groups_and_pivots_count_a_difference_in_seconds() {
+    use rowq::data::expression::Expr;
+    use rowq::data::filter::{select_rows, Fallback};
+    let path = moments_parquet("filter-difference.parquet");
+    let df = load_file(&path, None).unwrap();
+    for (formula, want) in [
+        ("t - u > 100", vec![]),
+        ("t - u > 5", vec![1]),
+        ("d - e == 7", vec![0]),
+        ("k > 1", vec![1]),
+        ("t - u >= k", vec![0, 1]),
+    ] {
+        let rows = select_rows(&df, &Expr::parse(formula).unwrap(), Fallback::Forbidden);
+        assert_eq!(rows.unwrap(), want, "{formula}");
+    }
+
+    let out = call(
+        &mut Server::new(),
+        "rowq_query",
+        json!({"source": path, "ops": [
+            {"compute": {"name": "minutes", "expr": "(t - u) / 60"}},
+            {"group_by": {"by": ["g"], "agg": [{"col": "minutes", "fn": "sum"}]}},
+        ]}),
+    );
+    assert_eq!(out["rows"][0][1], json!(0.175), "{}", out);
+
+    for (formula, want) in [
+        ("sum(t - u)", json!(10.5)),
+        ("max(t - u) / 2", json!(5.0)),
+        ("max(t) - min(u)", json!(10.376544)),
+        ("max(d) - min(e)", json!(9.0)),
+        ("sum(k)", json!(4.5)),
+        ("max(t)", json!("2026-01-15 10:30:10")),
+        ("min(d)", json!("2026-01-15")),
+        ("mean(d)", json!("2026-01-16 00:00:00")),
+    ] {
+        let out = call(
+            &mut Server::new(),
+            "rowq_query",
+            json!({"source": path, "ops": [
+                {"compute": {"name": "on", "expr": "concat(g, \"x\")"}},
+                {"pivot": {"index": ["g"], "on": "on", "formula": formula}},
+            ]}),
+        );
+        assert_eq!(out["rows"][0][1], want, "{formula}: {out}");
+    }
+}

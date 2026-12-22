@@ -1626,30 +1626,6 @@ impl DataFrame {
             {
                 Ok(df) => {
                     self.df = df;
-                    if let Ok(polars::prelude::DataType::Duration(tu)) =
-                        self.df.column(name).map(|c| c.dtype().clone())
-                    {
-                        // A difference of moments is shown in seconds.
-                        let divisor = match tu {
-                            polars::datatypes::TimeUnit::Nanoseconds => 1_000_000_000.0,
-                            polars::datatypes::TimeUnit::Microseconds => 1_000_000.0,
-                            polars::datatypes::TimeUnit::Milliseconds => 1000.0,
-                        };
-                        let seconds = self
-                            .df
-                            .column(name)
-                            .and_then(|c| c.cast(&polars::prelude::DataType::Int64))
-                            .and_then(|c| c.cast(&polars::prelude::DataType::Float64))
-                            .and_then(|c| {
-                                Ok(c.f64()?
-                                    .apply_values(|v| v / divisor)
-                                    .into_series()
-                                    .with_name(name.into()))
-                            });
-                        if let Ok(seconds) = seconds {
-                            let _ = self.df.replace(name, seconds.into());
-                        }
-                    }
                     return self.place_computed(name, expr, insert_after_col);
                 }
                 Err(_) => {
@@ -2396,9 +2372,13 @@ impl DataFrame {
                 continue;
             }
 
-            // Value columns: use inferred formula result type
+            // Value columns: use inferred formula result type — unless it is a moment,
+            // which the mean of dates is, or `max(t)` in a larger formula.
             let mut meta = crate::data::column::ColumnMeta::new(name);
-            meta.col_type = value_col_type;
+            meta.col_type = match series.dtype() {
+                t @ (DataType::Date | DataType::Datetime(..)) => crate::data::io::column_type_of(t),
+                _ => value_col_type,
+            };
             meta.precision = value_precision;
             meta.currency = value_currency;
             columns.push(meta);

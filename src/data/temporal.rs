@@ -28,10 +28,14 @@ pub fn add_seconds(dt: DateTime, secs: i64) -> Option<DateTime> {
     dt.checked_add(SignedDuration::from_secs(secs)).ok()
 }
 
-/// Seconds from `b` to `a`, with their fraction. Counted in microseconds when they hold the
-/// difference, as Polars counts it over two columns, so both give the same float.
+/// Seconds from `b` to `a`, with their fraction.
 pub fn seconds_between(a: DateTime, b: DateTime) -> f64 {
-    let ns = a.duration_since(b).as_nanos();
+    seconds_of(a.duration_since(b).as_nanos())
+}
+
+/// `ns` nanoseconds as seconds. Counted in microseconds when they hold it whole, for more
+/// of those fit a float without rounding.
+pub fn seconds_of(ns: i128) -> f64 {
     if ns % 1_000 == 0 {
         (ns / 1_000) as f64 / 1e6
     } else {
