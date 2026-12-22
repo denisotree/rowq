@@ -272,9 +272,28 @@ fn count_literal(e: &Expr) -> Option<u64> {
     }
 }
 
+/// Whether `e` comes out as a date or a datetime, told by its form: the one place that
+/// knows, so that a moment is one wherever it stands. [`moment_type`] adds the unit.
 fn temporal_kind(e: &Expr, schema: Option<&polars::prelude::Schema>) -> Option<Temporal> {
     use polars::prelude::DataType;
+    let kind = |e: &Expr| temporal_kind(e, schema);
     match e {
+        Expr::Literal(Value::Date(_)) => Some(Temporal::Date),
+        Expr::Literal(Value::Datetime(_)) => Some(Temporal::Datetime),
+        Expr::If {
+            then_branch,
+            else_branch,
+            ..
+        } => match (kind(then_branch), kind(else_branch)) {
+            // Polars makes one column of a date and a datetime: of datetimes.
+            (Some(a), Some(b)) if a != b => Some(Temporal::Datetime),
+            (a, b) => a.or(b),
+        },
+        // Moved by a number it is what it was; a moment less a moment is a number.
+        Expr::BinOp { op, left, right } => match (op, kind(left), kind(right)) {
+            (Op::Add | Op::Sub, moved @ Some(_), None) | (Op::Add, None, moved @ Some(_)) => moved,
+            _ => None,
+        },
         Expr::ColumnRef(name) => match schema?.get(name.as_str())? {
             DataType::Date => Some(Temporal::Date),
             DataType::Datetime(_, _) => Some(Temporal::Datetime),
@@ -291,26 +310,6 @@ fn temporal_kind(e: &Expr, schema: Option<&polars::prelude::Schema>) -> Option<T
     }
 }
 
-/// Whether `e` can come out as a date or a datetime. Told by its form, so a long formula
-/// of numbers costs nothing; [`moment_type`] settles which.
-fn may_be_moment(e: &Expr, schema: &polars::prelude::Schema) -> bool {
-    match e {
-        Expr::Literal(Value::Date(_) | Value::Datetime(_)) => true,
-        Expr::If {
-            then_branch,
-            else_branch,
-            ..
-        } => may_be_moment(then_branch, schema) || may_be_moment(else_branch, schema),
-        Expr::BinOp { op, left, right } => match op {
-            Op::Add => may_be_moment(left, schema) != may_be_moment(right, schema),
-            // A moment less a moment is a number.
-            Op::Sub => !may_be_moment(right, schema) && may_be_moment(left, schema),
-            _ => false,
-        },
-        _ => temporal_kind(e, Some(schema)).is_some(),
-    }
-}
-
 /// The type of `e`, lowered to `lowered`, when it is a date or a datetime.
 fn moment_type(
     e: &Expr,
@@ -322,9 +321,8 @@ fn moment_type(
     if matches!(e, Expr::Literal(Value::Date(_))) {
         return Some(DataType::Date);
     }
-    may_be_moment(e, schema)
-        .then(|| output_type(lowered, schema))
-        .flatten()
+    temporal_kind(e, Some(schema))
+        .and_then(|_| output_type(lowered, schema))
         .filter(|t| matches!(t, DataType::Date | DataType::Datetime(..)))
 }
 
@@ -358,7 +356,10 @@ fn has_elapsed(e: &Expr, schema: &polars::prelude::Schema) -> bool {
             op: Op::Sub,
             left,
             right,
-        } => may_be_moment(left, schema) && may_be_moment(right, schema),
+        } => {
+            temporal_kind(left, Some(schema)).is_some()
+                && temporal_kind(right, Some(schema)).is_some()
+        }
         _ => false,
     })
 }
@@ -3492,6 +3493,62 @@ mod tests {
         assert_eq!(vectorised("t > max(t) - 1", &df), last_second);
         let (text, _) = shown_on_both_paths("text(max(t))", &df, &HashMap::new());
         assert_eq!(text[0], "1970-01-01 00:00:03");
+    }
+
+    /// However a moment is made — by a condition, an aggregate, a shift, or one within
+    /// another — a difference with it is what the difference of the finished columns is.
+    #[test]
+    fn a_difference_of_nested_moments_is_that_of_their_columns() {
+        let (mut df, _) = moments();
+        let plain = ["tu", "un", "d", "from_epoch(1768473000, \"s\")"];
+        let around = [
+            "if(tm > um, @, uu)",
+            "if(tm > um, e, @)",
+            "@ + (tu - uu)",
+            "@ - (d - e) / 2",
+            "(tu - uu) + @",
+            "@ + max(k)",
+            "max(@)",
+            "min(@)",
+            "mean(@)",
+            "date(@)",
+            "time_bucket(@, \"1h\")",
+        ];
+        let once: Vec<String> = plain
+            .iter()
+            .flat_map(|x| around.map(|form| form.replace('@', x)))
+            .collect();
+        let twice = once
+            .iter()
+            .flat_map(|x| around.map(|form| form.replace('@', &format!("({x})"))));
+        let nested: Vec<String> = once.iter().cloned().chain(twice).collect();
+        let others = ["tm", "d", "max(if(tm > um, tu, uu))"];
+        for (i, other) in others.iter().enumerate() {
+            let parsed = Expr::parse(other).unwrap();
+            df.add_computed_column(&format!("other{i}"), &parsed, 0)
+                .unwrap();
+        }
+        for x in &nested {
+            let mut df = df.clone();
+            df.add_computed_column("made", &Expr::parse(x).unwrap(), 0)
+                .unwrap();
+            for (i, other) in others.iter().enumerate() {
+                for (whole, columns) in [
+                    (format!("({x}) - {other}"), format!("made - other{i}")),
+                    (
+                        format!("({other} - ({x})) / 2"),
+                        format!("(other{i} - made) / 2"),
+                    ),
+                ] {
+                    let got = vectorised(&whole, &df);
+                    assert_eq!(got, vectorised(&columns, &df), "{whole}");
+                    assert!(
+                        got.iter().any(|v| matches!(v, Value::Number(_))),
+                        "{whole}: {got:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// A column of lengths of time, as Parquet and Arrow hold them, counts in seconds too,
