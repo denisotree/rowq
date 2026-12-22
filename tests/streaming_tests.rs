@@ -687,7 +687,7 @@ fn nan_in_a_csv_is_missing_on_both_paths() {
     );
 }
 
-/// A `date_format` pattern chrono cannot read is refused when the expression is read —
+/// A `date_format` pattern that is not one is refused when the expression is read —
 /// on both paths, and not as a failure to read the file.
 #[test]
 fn a_bad_date_format_is_refused_alike() {
