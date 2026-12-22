@@ -1,6 +1,8 @@
-//! `now()` and `today()` against the clock — in a binary of their own, since the test
-//! sets the process's time zone.
+//! `now()`, `today()` and a file's time against the clock — in a binary of their own,
+//! since the test sets the process's time zone.
 
+use rowq::data::io::{load_directory, load_files_list};
+use rowq::data::temporal;
 use rowq::mcp::{handle_message, Server};
 use serde_json::{json, Value};
 
@@ -22,15 +24,31 @@ fn now_and_today_read_the_utc_clock() {
     let out: Value =
         handle_message(&mut Server::new(), &message.to_string()).unwrap()["result"].clone();
     let row = &out["structuredContent"]["rows"][0];
-    let utc = chrono::Utc::now().naive_utc();
-    let now =
-        chrono::NaiveDateTime::parse_from_str(&row[1].as_str().unwrap()[..19], "%Y-%m-%d %H:%M:%S")
-            .unwrap_or_else(|e| panic!("{}: {}", e, out));
+    let utc = temporal::now();
+    let now = temporal::parse_datetime(row[1].as_str().unwrap())
+        .unwrap_or_else(|| panic!("not a datetime: {}", out));
     assert!(
-        (now - utc).num_seconds().abs() < 60,
+        temporal::seconds_between(now, utc).abs() < 60,
         "now() {} against UTC {}",
         now,
         utc
     );
     assert_eq!(row[2], json!(utc.date().to_string()), "{}", out);
+
+    // A directory shows when a file changed on the clock of whoever looks.
+    let noon = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_767_268_800_900);
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(noon).unwrap();
+    let listed = [
+        load_directory(&dir).unwrap(),
+        load_files_list(std::slice::from_ref(&path)).unwrap().0,
+    ];
+    for df in listed {
+        let modified = df
+            .columns
+            .iter()
+            .position(|c| c.name == "Modified")
+            .unwrap();
+        assert_eq!(df.get_physical(0, modified), "2026-01-02 02:00:00");
+    }
 }

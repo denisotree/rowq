@@ -43,6 +43,7 @@ pub mod profile;
 pub mod query;
 pub mod sort;
 pub mod swap;
+pub mod temporal;
 pub mod transpose;
 pub mod typed_value;
 pub mod unpivot;
@@ -64,16 +65,6 @@ pub mod window;
 pub fn column_expr(name: &str) -> polars::prelude::Expr {
     polars::prelude::Expr::Column(name.into())
 }
-
-/// Naive datetime format strings tried when parsing a string to `NaiveDateTime`.
-/// Fractional-seconds variants come first so strings with microseconds don't
-/// fail the plain `%H:%M:%S` format before reaching the `%.f` one.
-pub const DATETIME_FORMATS: &[&str] = &[
-    "%Y-%m-%d %H:%M:%S%.f",
-    "%Y-%m-%d %H:%M:%S",
-    "%Y-%m-%dT%H:%M:%S%.f",
-    "%Y-%m-%dT%H:%M:%S",
-];
 
 /// Run a lazy plan with Polars' streaming engine: a scan of a file larger than memory
 /// is read in pieces, and a plan over a table already in memory gives the same answer.

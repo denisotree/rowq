@@ -204,12 +204,8 @@ fn moment(value: &Value) -> Option<Value> {
         return None;
     };
     let s = s.trim();
-    crate::data::expression::parse_temporal(s).or_else(|| {
-        ["%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"]
-            .iter()
-            .find_map(|f| chrono::NaiveDateTime::parse_from_str(s, f).ok())
-            .map(Value::Datetime)
-    })
+    crate::data::expression::parse_temporal(s)
+        .or_else(|| crate::data::temporal::parse_datetime_to_minute(s).map(Value::Datetime))
 }
 
 /// A column rendered as text, for [`Shape::IsoText`].

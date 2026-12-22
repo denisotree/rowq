@@ -169,16 +169,43 @@ fn typed_series(name: &str, values: Vec<String>) -> Series {
 /// one — `2026-01-29`, or with the time when there is one — which is also what the CSV
 /// loader leaves in a date column.
 fn cell_text(cell: &calamine::Data) -> String {
-    use calamine::{Data, DataType};
-    match cell {
-        Data::DateTime(_) | Data::DateTimeIso(_) => match cell.as_datetime() {
-            Some(dt) if dt.time() == chrono::NaiveTime::MIN => dt.date().to_string(),
-            Some(dt) => dt.format("%Y-%m-%d %H:%M:%S").to_string(),
-            // A duration, or a serial the calendar cannot place — left as it came.
-            None => cell.to_string(),
-        },
-        other => other.to_string(),
+    use crate::data::temporal;
+    use calamine::Data;
+    let moment = match cell {
+        Data::DateTime(dt) => serial_moment(dt),
+        Data::DateTimeIso(text) => temporal::parse_iso_cell(text),
+        _ => None,
+    };
+    match moment {
+        Some(dt) if dt.time() == jiff::civil::Time::midnight() => temporal::date_text(dt.date()),
+        // To the second: a serial's fraction of one is mostly its rounding.
+        Some(dt) => temporal::format("%Y-%m-%d %H:%M:%S", dt.date(), Some(dt.time()))
+            .expect("a datetime has every part of the pattern"),
+        // Not a date, or a serial the calendar cannot place — left as it came.
+        None => cell.to_string(),
     }
+}
+
+/// The moment a spreadsheet's serial number stands for: days since 1899-12-30, or since
+/// 1904-01-01 in a workbook that counts from there, to the millisecond.
+fn serial_moment(cell: &calamine::ExcelDateTime) -> Option<jiff::civil::DateTime> {
+    use calamine::{ExcelDateTime, ExcelDateTimeType};
+    const DAY_MS: f64 = 86_400_000.0;
+    /// 1899-12-30, in days from 1970-01-01.
+    const EPOCH_DAYS: i128 = -25_569;
+    let serial = cell.as_f64();
+    let kind = if cell.is_duration() {
+        ExcelDateTimeType::TimeDelta
+    } else {
+        ExcelDateTimeType::DateTime
+    };
+    // calamine tells which epoch a cell counts from only by comparison.
+    let from_1904 = *cell == ExcelDateTime::new(serial, kind, true);
+    let days = if from_1904 { serial + 1462.0 } else { serial };
+    // Excel counts a 29 February 1900 that never was, as serial 60.
+    let days = if days >= 60.0 { days } else { days + 1.0 };
+    let ms = (days * DAY_MS).round() as i64;
+    crate::data::temporal::from_nanos((i128::from(ms) + EPOCH_DAYS * 86_400_000) * 1_000_000)
 }
 
 fn parse_excel_range(range: calamine::Range<calamine::Data>) -> Result<DataFrame> {
@@ -230,4 +257,53 @@ fn parse_excel_range(range: calamine::Range<calamine::Data>) -> Result<DataFrame
 
     let pdf = polars::prelude::DataFrame::new_infer_height(series_vec)?;
     wrap_polars_df(pdf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cell_text;
+    use calamine::{Data, ExcelDateTime, ExcelDateTimeType};
+
+    /// Expected texts are calamine's own reading of the same cells.
+    #[test]
+    fn a_serial_is_written_as_the_day_it_stands_for() {
+        for (serial, from_1900, from_1904) in [
+            (0.0, "1899-12-31", "1904-01-01"),
+            (59.0, "1900-02-28", "1904-02-29"),
+            // Excel's 29 February 1900, which never was.
+            (60.0, "1900-02-28", "1904-03-01"),
+            (61.0, "1900-03-01", "1904-03-02"),
+            (0.25, "1899-12-31 06:00:00", "1904-01-01 06:00:00"),
+            (46051.0, "2026-01-29", "2030-01-30"),
+            (46051.5, "2026-01-29 12:00:00", "2030-01-30 12:00:00"),
+            // Half a millisecond short of midnight is midnight.
+            (46051.999999999, "2026-01-30", "2030-01-31"),
+            (-5.0, "1899-12-26", "1903-12-27"),
+            (2957003.0, "9995-12-30", "9999-12-31"),
+            // Past year 9999 there is no date: the number stays.
+            (2957004.0, "9995-12-31", "2957004"),
+            (2958466.0, "2958466", "2958466"),
+            (1e300, &1e300.to_string(), &1e300.to_string()),
+        ] {
+            for kind in [ExcelDateTimeType::DateTime, ExcelDateTimeType::TimeDelta] {
+                for (is_1904, want) in [(false, from_1900), (true, from_1904)] {
+                    let cell = Data::DateTime(ExcelDateTime::new(serial, kind, is_1904));
+                    assert_eq!(cell_text(&cell), want, "{serial}, 1904: {is_1904}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_iso_cell_is_written_as_every_other_date() {
+        for (iso, want) in [
+            ("2026-01-29T08:05:00", "2026-01-29 08:05:00"),
+            ("2026-01-29T00:00:00", "2026-01-29"),
+            ("2026-01-29T08:05:00.75", "2026-01-29 08:05:00"),
+            ("2026-01-29", "2026-01-29"),
+            ("soon", "soon"),
+        ] {
+            assert_eq!(cell_text(&Data::DateTimeIso(iso.into())), want);
+        }
+    }
 }
