@@ -1161,17 +1161,8 @@ impl Expr {
                         }
                     }
                     "concat" => {
-                        let result: String = evaluated_args
-                            .iter()
-                            .map(|v| match v {
-                                Value::String(s) => s.clone(),
-                                Value::Number(n) => n.to_string(),
-                                Value::Boolean(b) => b.to_string(),
-                                Value::Date(d) => d.to_string(),
-                                Value::Datetime(dt) => dt.to_string(),
-                                Value::Null => "".to_string(),
-                            })
-                            .collect();
+                        // A missing value adds nothing.
+                        let result: String = evaluated_args.iter().filter_map(text_of).collect();
                         Value::String(result)
                     }
                     "split" => {
@@ -2854,6 +2845,33 @@ mod tests {
                 assert_eq!(fast, slow, "{expr}");
                 assert!(slow.iter().all(|s| s.ends_with("] é")), "{expr}: {slow:?}");
             }
+        }
+    }
+
+    /// `concat()` over a date or a datetime runs row by row, and writes it as the table does.
+    #[test]
+    fn concat_writes_dates_as_the_table_shows_them() {
+        use polars::prelude::{DataType, TimeUnit};
+        let t = Series::new(
+            "t".into(),
+            ["2026-01-15 10:30:00", "-0044-03-15 09:08:07.5"]
+                .map(|t| temporal::micros(temporal::parse_datetime(t).unwrap())),
+        )
+        .cast(&DataType::Datetime(TimeUnit::Microseconds, None))
+        .unwrap();
+        let mut d = t.cast(&DataType::Date).unwrap();
+        d.rename("d".into());
+        let (df, lookup) = frame_of(vec![t, d]);
+        for (expr, want) in [
+            (
+                "concat(t, \"|\")",
+                ["2026-01-15 10:30:00|", "-0044-03-15 09:08:07.500|"],
+            ),
+            ("concat(d, \"|\")", ["2026-01-15|", "-0044-03-15|"]),
+        ] {
+            let parsed = Expr::parse(expr).unwrap();
+            let got = [0, 1].map(|row| parsed.eval(row, &lookup, &df).to_string());
+            assert_eq!(got, want, "{expr}");
         }
     }
 
