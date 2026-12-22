@@ -234,26 +234,27 @@ fn null_cells_on_row(app: &mut rowq::app::App, marker: &str) -> Vec<bool> {
 
 /// A real NULL is drawn in italics so that it never reads as the text "NULL" — also
 /// on the cursor row and on marked rows, whose own styles replace the row's colours.
+/// Every combination the row styles distinguish is drawn: cursor row in and out of the
+/// cursor column, marked row off the cursor, and marked row under the cursor.
 #[test]
 fn a_null_stays_italic_on_the_cursor_row_and_on_marked_rows() {
-    let mut app = open("test_data/gaps.csv", "score");
-    press(&mut app, "jjj"); // David: no score
-    app.stack.active_mut().dataframe.selected_rows.insert(4); // id 5: no name, no team
-
-    let on_cursor = null_cells_on_row(&mut app, "David");
-    assert!(
-        !on_cursor.is_empty(),
-        "David's missing score is not drawn as NULL"
-    );
-    assert!(
-        on_cursor.iter().all(|&i| i),
-        "a NULL on the cursor row is not italic"
-    );
-
-    let on_marked = null_cells_on_row(&mut app, "50");
-    assert!(!on_marked.is_empty(), "row 5's gaps are not drawn as NULL");
-    assert!(
-        on_marked.iter().all(|&i| i),
-        "a NULL on a marked row is not italic"
-    );
+    // Row 5 of gaps.csv has no name and no team; David (row 4) has no score.
+    let cases: [(&str, &str, bool, &str, usize); 4] = [
+        // cursor column, rows down, mark row 5, row to read, NULLs expected on it
+        ("score", "jjj", false, "David", 1), // cursor row, in the cursor column
+        ("name", "jjjj", false, "50", 2),    // cursor row, in and out of the cursor column
+        ("score", "", true, "50", 2),        // marked row, cursor elsewhere
+        ("name", "jjjj", true, "50", 2),     // marked row under the cursor, both columns
+    ];
+    for (col, down, mark, row, nulls) in cases {
+        let mut app = open("test_data/gaps.csv", col);
+        press(&mut app, down);
+        if mark {
+            app.stack.active_mut().dataframe.selected_rows.insert(4);
+        }
+        let italic = null_cells_on_row(&mut app, row);
+        let case = format!("cursor on {col:?} after {down:?}, row 5 marked: {mark}");
+        assert_eq!(italic.len(), nulls, "{case}: NULLs not drawn on {row:?}");
+        assert!(italic.iter().all(|&i| i), "{case}: a NULL is not italic");
+    }
 }
