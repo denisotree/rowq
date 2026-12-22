@@ -12,7 +12,8 @@ cargo test         # run all tests
 cargo run -- path/to/file.csv   # run with a file
 ```
 
-Requirements: Rust stable (see `rust-version` in `Cargo.toml` for minimum).
+Requirements: the current stable Rust. CI builds with the newest stable release, which can
+bring new clippy lints, so run `rustup update stable` before checking.
 
 ## How to contribute
 
@@ -28,7 +29,7 @@ Explain the problem you're trying to solve, not just the solution you have in mi
 
 ### Submitting a pull request
 
-1. Fork the repository and create a branch from `main`:
+1. Fork the repository and create a branch from `master`:
    ```sh
    git checkout -b feat/my-feature
    ```
@@ -41,18 +42,20 @@ Explain the problem you're trying to solve, not just the solution you have in mi
    refactor: extract chart binning into separate module
    test: add sort stability test for equal values
    ```
-4. Run the full check suite before pushing:
+4. Add a line under `## [Unreleased]` in `CHANGELOG.md` for anything a user would
+   notice: a new feature, a changed behaviour, a fix.
+5. Run the checks the way CI runs them before pushing:
    ```sh
    cargo fmt
-   cargo clippy --all-targets -- -D warnings
-   cargo test
+   cargo clippy --all-targets --locked -- -D warnings
+   cargo test --locked --no-fail-fast
    ```
-5. Open a PR against `main`. Fill in the PR template.
+6. Open a PR against `master`. Fill in the PR template.
 
 ## Code style
 
 - `cargo fmt` — enforced by CI, no exceptions
-- `cargo clippy -- -D warnings` — all warnings are errors in CI
+- `cargo clippy --all-targets --locked -- -D warnings` — all warnings are errors in CI
 - No `unwrap()` or `expect()` on user-provided input — return `Result` or show an error in the status bar
 - New features touching the UI should work at terminal widths down to 80 columns
 
@@ -60,14 +63,18 @@ Explain the problem you're trying to solve, not just the solution you have in mi
 
 ```
 src/
-  app.rs          — main App struct, action dispatch
+  app/            — main App struct (mod.rs) and action handlers (actions/)
   types.rs        — AppMode, Action, ColumnType, ChartAgg enums
   event.rs        — keyboard → Action mapping
   sheet.rs        — Sheet and SheetStack
-  data/           — DataFrame, loaders, expression engine, aggregators
+  theme.rs        — colour palette and styles
+  data/           — DataFrame, loaders and writers (io/), expression engine, aggregators
+  mcp/            — the MCP server (`rowq --mcp`)
   ui/             — ratatui rendering (table, charts, popups, bars)
-docs/             — internal design documents
-packaging/        — Homebrew, Debian, AUR packaging files
+docs/
+  en/, ru/        — user guides in English and Russian
+  dev/            — design specs and plans
+packaging/        — Homebrew, Debian, APT and AUR packaging files
 tests/            — integration tests
 test_data/        — fixture files for tests
 ```
