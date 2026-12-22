@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A datetime computed row by row, such as `t + 1`, keeps its microseconds, and its
   nanoseconds too; it was cut to milliseconds. Only when the column also holds a moment
   past 2262 or before 1677 is it cut to microseconds.
+- Row by row, `t + 0.5` and `t - 0.5` move a datetime by half a second, and `t - u` keeps
+  the fraction of a second; it was dropped. The seconds added are rounded to the
+  microsecond. Adding NaN to a date or a datetime gives NULL, not the same date.
 
 ## [1.0.5] - 2026-12-08
 

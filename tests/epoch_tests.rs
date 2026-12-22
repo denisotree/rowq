@@ -423,3 +423,86 @@ fn nanoseconds_beside_a_far_moment_are_cut_to_microseconds() {
     assert_eq!(unit, polars::prelude::TimeUnit::Microseconds);
     assert_eq!(cells, ["2026-01-15 10:30:01.123456", "9999-12-30 00:00:01"]);
 }
+
+/// The same fractions of a second whichever way a formula runs: over text it goes row by
+/// row, over datetime columns through Polars.
+#[test]
+fn a_difference_keeps_its_fraction_over_text_and_over_datetimes() {
+    let path = csv(
+        "computed-difference.csv",
+        "t,u\n2026-01-15 10:30:00.123456,2026-01-15 10:29:59.623456\n2026-01-15 10:29:59.623456,2026-01-15 10:30:00.123456\n2026-01-15 10:30:00.1,2025-01-15 10:30:00\n,2026-01-15 10:30:00\n",
+    );
+    let expr = rowq::data::expression::Expr::parse("t - u").unwrap();
+    let seconds = |as_datetimes: bool| -> Vec<Option<f64>> {
+        let mut df = load_file(&path, None).unwrap();
+        if as_datetimes {
+            for col in 0..2 {
+                df.set_column_type(col, ColumnType::Datetime).unwrap();
+            }
+        }
+        df.add_computed_column("made", &expr, 0).unwrap();
+        let made = df.df.column("made").unwrap().f64().unwrap().clone();
+        made.iter().collect()
+    };
+    let want = [Some(0.5), Some(-0.5), Some(31_536_000.1), None];
+    assert_eq!(seconds(true), want, "over datetimes");
+    assert_eq!(seconds(false), want, "over text");
+}
+
+/// The fraction reaches the answer of a query over a file.
+#[test]
+fn a_query_counts_fractions_of_a_second() {
+    let path = csv(
+        "query-fractions.csv",
+        "t,u\n2026-01-15 10:30:00.123456,2026-01-15 10:29:59.623456\n",
+    );
+    let out = call(
+        &mut Server::new(),
+        "rowq_query",
+        json!({"source": path, "ops": [
+            {"compute": {"name": "later", "expr": "t + 0.5"}},
+            {"compute": {"name": "sooner", "expr": "t - 0.5"}},
+            {"compute": {"name": "gap", "expr": "t - u"}},
+            {"select": ["later", "sooner", "gap"]},
+        ]}),
+    );
+    assert_eq!(
+        out["rows"][0],
+        json!([
+            "2026-01-15 10:30:00.623456",
+            "2026-01-15 10:29:59.623456",
+            0.5
+        ]),
+        "{}",
+        out
+    );
+}
+
+/// Seconds are added alike to text that reads as a datetime and to a datetime column.
+#[test]
+fn seconds_are_added_alike_over_text_and_over_datetimes() {
+    let path = csv("computed-moved.csv", "t,v\n2026-01-15 10:30:00.123456,1\n");
+    for (expr, want) in [
+        ("t + 0.5", "2026-01-15 10:30:00.623456"),
+        ("t - 0.5", "2026-01-15 10:29:59.623456"),
+        ("t + 1", "2026-01-15 10:30:01.123456"),
+        ("t - 1", "2026-01-15 10:29:59.123456"),
+        ("t + v", "2026-01-15 10:30:01.123456"),
+        ("t + v / 2", "2026-01-15 10:30:00.623456"),
+    ] {
+        let parsed = rowq::data::expression::Expr::parse(expr).unwrap();
+        for as_datetime in [false, true] {
+            let mut df = load_file(&path, None).unwrap();
+            if as_datetime {
+                df.set_column_type(0, ColumnType::Datetime).unwrap();
+            }
+            df.add_computed_column("made", &parsed, 0).unwrap();
+            let at = df.columns.iter().position(|c| c.name == "made").unwrap();
+            assert_eq!(
+                df.get_physical(0, at),
+                want,
+                "{expr}, a datetime column: {as_datetime}"
+            );
+        }
+    }
+}

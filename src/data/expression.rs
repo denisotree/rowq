@@ -1049,7 +1049,7 @@ impl Expr {
                             return add_seconds(*dt, -*secs);
                         }
                         if let (Value::Datetime(dt1), Value::Datetime(dt2)) = (&l, &r) {
-                            return Value::Number(temporal::seconds_between(*dt1, *dt2) as f64);
+                            return Value::Number(temporal::seconds_between(*dt1, *dt2));
                         }
                     }
                     _ => {}
@@ -1105,14 +1105,6 @@ impl Expr {
                         }
                         _ => Value::Null,
                     }
-                } else if op == &Op::Sub {
-                    if let (Value::Date(d1), Value::Date(d2)) = (&l, &r) {
-                        return Value::Number(days_between(*d1, *d2));
-                    }
-                    if let (Value::Datetime(dt1), Value::Datetime(dt2)) = (&l, &r) {
-                        return Value::Number(temporal::seconds_between(*dt1, *dt2) as f64);
-                    }
-                    Value::Null
                 } else {
                     Value::Null
                 }
@@ -1448,14 +1440,23 @@ fn infer(text: &str) -> Value {
     }
 }
 
-/// `date + days`, or NULL past the calendar's range.
+/// `date + days`, or NULL past the calendar's range or for a number that is not one.
 fn add_days(d: Date, days: f64) -> Value {
+    if days.is_nan() {
+        return Value::Null;
+    }
     temporal::add_days(d, days as i64).map_or(Value::Null, Value::Date)
 }
 
-/// `datetime + seconds`, or NULL past the calendar's range.
+/// `datetime + seconds`, or NULL past the calendar's range or for a number that is not one.
+/// The seconds count to the microsecond: a float of them holds no finer part reliably, and
+/// `0.1 + 0.2` would leave its noise in the column.
 fn add_seconds(dt: DateTime, secs: f64) -> Value {
-    temporal::add_seconds(dt, secs as i64).map_or(Value::Null, Value::Datetime)
+    let micros = (secs * 1e6).round();
+    if !micros.is_finite() || micros.abs() >= i64::MAX as f64 {
+        return Value::Null;
+    }
+    from_nanos(temporal::nanos(dt) + micros as i128 * 1_000)
 }
 
 /// Days from `b` to `a`.
@@ -2872,6 +2873,102 @@ mod tests {
             let parsed = Expr::parse(expr).unwrap();
             let got = [0, 1].map(|row| parsed.eval(row, &lookup, &df).to_string());
             assert_eq!(got, want, "{expr}");
+        }
+    }
+
+    /// What `expr` gives in each row of a table where `t`, `u` are text, so it runs row by
+    /// row, and `n` is a number.
+    fn over_text_moments(expr: &str, rows: &[(&str, &str, f64)]) -> Vec<Value> {
+        let (df, lookup) = frame_of(vec![
+            Series::new("t".into(), rows.iter().map(|r| r.0).collect::<Vec<_>>()),
+            Series::new("u".into(), rows.iter().map(|r| r.1).collect::<Vec<_>>()),
+            Series::new("n".into(), rows.iter().map(|r| r.2).collect::<Vec<_>>()),
+        ]);
+        let parsed = Expr::parse(expr).unwrap();
+        (0..rows.len())
+            .map(|row| parsed.eval(row, &lookup, &df))
+            .collect()
+    }
+
+    /// Seconds added to a datetime count to the microsecond: the rest is float noise.
+    #[test]
+    fn a_fraction_of_a_second_moves_a_datetime() {
+        let row = [("2026-01-15 10:30:00.123456", "", 0.0)];
+        for (expr, want) in [
+            ("t + 0.5", "2026-01-15 10:30:00.623456"),
+            ("0.5 + t", "2026-01-15 10:30:00.623456"),
+            ("t - 0.5", "2026-01-15 10:29:59.623456"),
+            ("t + (0 - 0.5)", "2026-01-15 10:29:59.623456"),
+            ("t + 0.1", "2026-01-15 10:30:00.223456"),
+            ("t + (0.1 + 0.2)", "2026-01-15 10:30:00.423456"),
+            // As a float this is 100000000.09999999404.
+            ("t + 100000000.1", "2029-03-17 20:16:40.223456"),
+            ("t + 0.0000004", "2026-01-15 10:30:00.123456"),
+            ("t + 0.0000006", "2026-01-15 10:30:00.123457"),
+            ("t - 0.0000006", "2026-01-15 10:30:00.123455"),
+        ] {
+            assert_eq!(over_text_moments(expr, &row)[0].to_string(), want, "{expr}");
+        }
+        let nanos = [("2026-01-15 10:30:00.123456789", "", 0.0)];
+        assert_eq!(
+            over_text_moments("t + 0.1", &nanos)[0].to_string(),
+            "2026-01-15 10:30:00.223456789"
+        );
+    }
+
+    #[test]
+    fn a_difference_of_datetimes_keeps_its_fraction() {
+        let a = "2026-01-15 10:30:00.123456";
+        let b = "2026-01-15 10:29:59.623456";
+        let rows = [
+            (a, b, 0.0),
+            (b, a, 0.0),
+            (a, a, 0.0),
+            ("2026-01-15 10:30:00.1", "2026-01-15 10:30:00", 0.0),
+            ("2026-01-15 10:30:00.1", "2025-01-15 10:30:00", 0.0),
+            ("2026-01-15 10:30:00", "2026-01-15 10:30:00.000000001", 0.0),
+        ];
+        assert_eq!(
+            over_text_moments("t - u", &rows),
+            [0.5, -0.5, 0.0, 0.1, 31_536_000.1, -1e-9].map(Value::Number)
+        );
+    }
+
+    /// A number of seconds that is not one, or leads past the calendar, gives no moment.
+    #[test]
+    fn seconds_past_the_calendar_or_not_a_number_give_null() {
+        let t = "2026-01-15 10:30:00.123456";
+        let rows = [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1e12,
+            -1e12,
+            1e13,
+            1e300,
+            f64::MAX,
+            f64::MIN,
+        ]
+        .map(|n| (t, "", n));
+        for expr in ["t + n", "n + t", "t - n"] {
+            assert_eq!(
+                over_text_moments(expr, &rows),
+                vec![Value::Null; rows.len()],
+                "{expr}"
+            );
+        }
+    }
+
+    /// Days added to a date that are not a number give no date.
+    #[test]
+    fn days_that_are_not_a_number_give_null() {
+        let rows = [f64::NAN, f64::INFINITY, f64::MIN].map(|n| ("2026-01-15", "", n));
+        for expr in ["t + n", "n + t", "t - n"] {
+            assert_eq!(
+                over_text_moments(expr, &rows),
+                vec![Value::Null; rows.len()],
+                "{expr}"
+            );
         }
     }
 

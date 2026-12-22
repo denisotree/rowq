@@ -203,7 +203,8 @@ amount / sum(amount)     # this row's share of the table
 |------------|---------|
 | `date + n` / `date - n` | Add / subtract `n` **days** |
 | `date1 - date2` | Number of **days** between two dates |
-| `datetime + n` / `datetime - n` | Add / subtract `n` **seconds** |
+| `datetime + n` / `datetime - n` | Add / subtract `n` **seconds**; a fraction counts to the microsecond |
+| `datetime1 - datetime2` | Number of **seconds** between two datetimes, with the fraction |
 
 ```text
 order_date + 30          # 30 days later

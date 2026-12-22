@@ -28,7 +28,7 @@ fn now_and_today_read_the_utc_clock() {
     let now = temporal::parse_datetime(row[1].as_str().unwrap())
         .unwrap_or_else(|| panic!("not a datetime: {}", out));
     assert!(
-        temporal::seconds_between(now, utc).abs() < 60,
+        temporal::seconds_between(now, utc).abs() < 60.0,
         "now() {} against UTC {}",
         now,
         utc
