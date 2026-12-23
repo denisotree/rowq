@@ -2287,6 +2287,22 @@ impl Parser {
 
 // ── Tokenizer ───────────────────────────────────────────────────────────────────
 
+/// `YYYY-MM-DD` at the start of `chars`, by its form alone. As numbers it is a subtraction,
+/// and a column of dates compared with one is NULL in every row; read as a date it would
+/// change what `2024-10-31` has meant.
+fn bare_date(chars: &[char]) -> Option<String> {
+    let form = "dddd-dd-dd";
+    let date = chars.get(..form.len())?;
+    let fits = date.iter().zip(form.chars()).all(|(c, f)| match f {
+        'd' => c.is_ascii_digit(),
+        _ => *c == f,
+    });
+    let ends = !chars
+        .get(form.len())
+        .is_some_and(|c| c.is_ascii_digit() || *c == '.');
+    (fits && ends).then(|| date.iter().collect())
+}
+
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
     let chars: Vec<char> = input.chars().collect();
@@ -2401,6 +2417,12 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 let start = i;
                 while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
                     i += 1;
+                }
+                if let Some(date) = bare_date(&chars[start..]) {
+                    return Err(format!(
+                        "A date is written in quotes: \"{date}\". To subtract numbers, put \
+                         spaces around the minus signs"
+                    ));
                 }
                 let num_str: String = chars[start..i].iter().collect();
                 let num: f64 = num_str
@@ -2569,6 +2591,49 @@ mod tests {
 
         let expr2 = Expr::parse("if(0 > 1, 'yes', 'no')").unwrap();
         assert_eq!(expr2.eval(0, &lookup, &df), Value::String("no".to_string()));
+    }
+
+    /// `2026-01-01` would be 2024, and a date compared with it NULL in every row.
+    #[test]
+    fn a_date_without_quotes_is_refused() {
+        for (expr, date) in [
+            ("d > 2026-01-01", "2026-01-01"),
+            ("d>2024-10-31", "2024-10-31"),
+            ("if(d == 2026-02-30, 1, 0)", "2026-02-30"),
+            ("d in (\"2025-01-01\", 2026-01-01)", "2026-01-01"),
+            ("t < 2026-01-01T10:00:00", "2026-01-01"),
+        ] {
+            let err = Expr::parse(expr).unwrap_err();
+            assert!(err.contains(&format!("\"{date}\"")), "{expr}: {err}");
+            assert!(err.contains("quotes"), "{expr}: {err}");
+        }
+    }
+
+    /// Only the form of a date is refused: a subtraction is one with spaces, and with any
+    /// other number of digits.
+    #[test]
+    fn a_subtraction_of_numbers_is_still_one() {
+        let df = mock_int_df(vec![vec![5]], vec!["a"]);
+        let lookup = HashMap::from([("a", 0)]);
+        for (expr, want) in [
+            ("2024 - 10 - 31", 1983.0),
+            ("2024 -10 -31", 1983.0),
+            ("2024-1-1", 2022.0),
+            ("12024-10-31", 11983.0),
+            ("2024-10-310", 1704.0),
+            ("2024-10-31.5", 1982.5),
+            ("0.2024-10-31", -40.7976),
+            ("2024-10", 2014.0),
+            ("a-10-10", -15.0),
+        ] {
+            let Value::Number(got) = Expr::parse(expr).unwrap().eval(0, &lookup, &df) else {
+                panic!("{expr} is not a number");
+            };
+            assert!((got - want).abs() < 1e-9, "{expr}: {got}");
+        }
+        for quoted in ["d > \"2026-01-01\"", "d > '2026-01-01'", "`2026-01-01` > 1"] {
+            assert!(Expr::parse(quoted).is_ok(), "{quoted}");
+        }
     }
 
     #[test]

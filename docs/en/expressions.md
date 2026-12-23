@@ -40,7 +40,7 @@ In the input prompt, press `Tab` to autocomplete column names.
 | Number | `42`, `3.14`, `-5` |
 | Negation | A leading minus is an expression: `-quantity`, `if(x, a, -b)` |
 | String | `"Engineering"`, `"N/A"` |
-| Date | `"2024-01-31"` (`YYYY-MM-DD`), in quotes: without them it is a subtraction |
+| Date | `"2024-01-31"` (`YYYY-MM-DD`), in quotes: without them it is refused. A subtraction of such numbers has spaces: `2024 - 10 - 31` |
 
 ## Operators
 
