@@ -1,17 +1,25 @@
 name: Release
+# Blank for a tag: GitHub then names the run after the commit.
+run-name: ${{ inputs.tag && format('Release {0} without macOS', inputs.tag) || '' }}
 
 on:
   push:
     tags:
       - 'v[0-9]*'
-  # By hand on a tag, when GitHub has no macOS machine to give: Linux only, into a draft
-  # that packaging/macos/release.sh completes and publishes from a Mac.
-  #   gh workflow run release.yml --ref vX.Y.Z
+  # By hand, when GitHub has no macOS machine to give: Linux only, into a draft that
+  # packaging/macos/release.sh completes and publishes from a Mac. It runs from master and
+  # builds the tag's sources, so the tag may be older than this file.
+  #   gh workflow run release.yml -f tag=vX.Y.Z
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Pushed tag to build for Linux, into a draft release (e.g. v1.1.0)
+        required: true
 
 env:
   CARGO_TERM_COLOR: always
   BIN_NAME: rowq
+  TAG: ${{ inputs.tag || github.ref_name }}
   CARGO_INCREMENTAL: "0"
   RUSTFLAGS: "-C debuginfo=0"
 
@@ -45,13 +53,10 @@ jobs:
             os: ubuntu-22.04-arm
             deb: true
     steps:
-      - name: Refuse a run that is not on a tag
-        if: github.ref_type != 'tag'
-        run: |
-          echo "::error::Run it on a release tag: gh workflow run release.yml --ref vX.Y.Z"
-          exit 1
-
+      # Blank for a tag: what was pushed. By hand, refs/tags/ takes no branch for a tag.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -79,7 +84,6 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
           STAGING="${BIN_NAME}-${TAG}-${{ matrix.target }}"
           mkdir "$STAGING"
           cp "target/${{ matrix.target }}/release/${BIN_NAME}" "$STAGING/"
@@ -128,9 +132,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
             if [ "$draft" != true ]; then
-              echo "::error::$GITHUB_REF_NAME is already published"
+              echo "::error::$TAG is already published"
               exit 1
             fi
           elif [ "$draft" != "release not found" ]; then
@@ -140,6 +144,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           fetch-depth: 0   # full history needed for git-cliff
 
       - name: Generate changelog for this release
@@ -163,7 +168,7 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.TAG }}
           draft: ${{ github.event_name == 'workflow_dispatch' }}
           # Just the one glob: SHA256SUMS is written into that directory a step
           # earlier, so naming it again uploaded it twice and the second upload

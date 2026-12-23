@@ -2,6 +2,9 @@
 # Builds the macOS half of a release on this Mac, for when GitHub has no macOS machine to
 # give.  Usage: packaging/macos/release.sh vX.Y.Z [--publish]
 #
+# It builds the sources of the tag, whatever is checked out, so it also serves a tag that is
+# older than this script.
+#
 # Without --publish it builds, checks and packages both targets and never talks to GitHub.
 # With --publish it also adds the archives to the draft release.yml left (see README.md
 # here), rewrites SHA256SUMS over all the files, publishes the release and starts apt.yml.
@@ -31,35 +34,49 @@ esac
 [ "$(uname -s)" = Darwin ] || die "macOS binaries are built on a Mac"
 cd "$(dirname "$0")/../.."
 
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-[ "v$version" = "$TAG" ] || die "Cargo.toml is at $version, not at $TAG"
+root=$PWD
+commit=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}") ||
+    die "there is no tag $TAG here: git fetch --tags"
 
 require_draft() {
     local draft
     draft=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft) ||
-        die "no release for $TAG: run release.yml by hand on the tag first"
+        die "no release for $TAG: gh workflow run release.yml -f tag=$TAG"
     [ "$draft" = true ] || die "$TAG is already published: its files stay as they are"
 }
 
-# A run still going would replace these files with its own, or publish the draft.
+# A run still going would replace these files with its own, or publish the draft. Any run
+# counts: one by hand is listed under master, not under its tag.
 require_no_run() {
     local runs
-    runs=$(gh run list -R "$REPO" -w release.yml -b "$TAG" --json databaseId,status \
+    runs=$(gh run list -R "$REPO" -w release.yml --json databaseId,status \
         --jq '.[] | select(.status != "completed") | .databaseId') || die "cannot list the runs"
-    [ -z "$runs" ] || die "release.yml is still running for $TAG: "$runs
+    [ -z "$runs" ] || die "release.yml is still running: "$runs
+}
+
+# The draft's files as GitHub has them, in the format of SHA256SUMS.
+assets() {
+    gh release view "$TAG" -R "$REPO" --json assets \
+        --jq '.assets[] | (.digest | ltrimstr("sha256:")) + "  " + .name'
 }
 
 if $PUBLISH; then
-    [ -z "$(git status --porcelain --untracked-files=no)" ] || die "there are uncommitted changes"
-    commit=$(gh api "repos/$REPO/commits/$TAG" --jq .sha) || die "GitHub has no tag $TAG"
-    [ "$(git rev-parse HEAD)" = "$commit" ] || die "HEAD is not $TAG ($commit)"
+    pushed=$(gh api "repos/$REPO/commits/$TAG" --jq .sha) || die "GitHub has no tag $TAG"
+    [ "$commit" = "$pushed" ] || die "$TAG is $commit here and $pushed on GitHub"
     require_draft
     require_no_run
 fi
 
-dist=target/macos-release/$TAG
-rm -rf "$dist"
-mkdir -p "$dist"
+work=$root/target/macos-release/$TAG
+src=$work/src
+dist=$work/files
+rm -rf "$work"
+mkdir -p "$src" "$dist"
+# -m: with the commit's times, older than an earlier build, cargo would see nothing to do.
+git archive "$commit" | tar -xm -C "$src"
+cd "$src"
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+[ "v$version" = "$TAG" ] || die "Cargo.toml of $TAG is at $version"
 
 # As in release.yml.
 export CARGO_INCREMENTAL=0
@@ -74,9 +91,9 @@ for entry in $TARGETS; do
     say "Building $target for macOS $macos and newer"
     rustup target add --toolchain stable "$target"
     MACOSX_DEPLOYMENT_TARGET=$macos \
-        cargo +stable build --release --locked --target-dir target --target "$target"
+        cargo +stable build --release --locked --target-dir "$root/target" --target "$target"
 
-    bin=target/$target/release/$BIN_NAME
+    bin=$root/target/$target/release/$BIN_NAME
     arch=${target%%-*}
     [ "$(lipo -archs "$bin")" = "${arch/aarch64/arm64}" ] || die "$bin is not for $arch"
     # LC_BUILD_VERSION says "minos", the older LC_VERSION_MIN_MACOSX says "version".
@@ -121,13 +138,16 @@ done
 for arch in amd64 arm64; do
     ls ./*"_$arch.deb" >/dev/null 2>&1 || die "the draft has no .deb for $arch"
 done
+reported=$(assets)
 for file in *-linux-gnu.tar.gz *.deb; do
-    grep -qF "  $file" SHA256SUMS || die "SHA256SUMS of the draft does not name $file"
+    sum=$(shasum -a 256 -- "$file")
+    grep -qxF -- "$sum" <<<"$reported" || die "$file is damaged: GitHub has another hash"
+    # What the build wrote. An upload cut short loses the file: gh deletes before it sends.
+    [ ! -f SHA256SUMS ] || grep -qxF -- "$sum" SHA256SUMS ||
+        die "$file is damaged: SHA256SUMS of the draft has another hash"
 done
-# A second attempt finds the macOS archives of the first in it.
-grep -v -- '-apple-darwin' SHA256SUMS | shasum -a 256 -c - || die "the Linux files are damaged"
 
-rm SHA256SUMS
+rm -f SHA256SUMS
 shasum -a 256 -- * >.sums
 mv .sums SHA256SUMS
 
@@ -135,8 +155,7 @@ say "Uploading"
 gh release upload "$TAG" -R "$REPO" --clobber ./*-apple-darwin.tar.gz SHA256SUMS
 
 wanted=$(shasum -a 256 -- * | sort)
-uploaded=$(gh release view "$TAG" -R "$REPO" --json assets \
-    --jq '.assets[] | (.digest | ltrimstr("sha256:")) + "  " + .name' | sort)
+uploaded=$(assets | sort)
 [ "$wanted" = "$uploaded" ] || die "not published, the draft holds other files:
 $uploaded
 instead of:

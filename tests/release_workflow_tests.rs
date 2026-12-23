@@ -93,7 +93,6 @@ fn a_run_by_hand_builds_linux_alone_into_a_draft() {
     assert_eq!(builds("workflow_dispatch"), set(&LINUX));
 
     let workflow = workflow();
-    assert!(workflow["on"].get("workflow_dispatch").is_some());
     let steps = workflow["jobs"]["release"]["steps"].as_sequence().unwrap();
     let create = steps
         .iter()
@@ -103,6 +102,39 @@ fn a_run_by_hand_builds_linux_alone_into_a_draft() {
         create["with"]["draft"].as_str(),
         Some("${{ github.event_name == 'workflow_dispatch' }}")
     );
+}
+
+/// By hand the run starts from master, for a tag that may be older than the workflow: every
+/// step must take the tag from the input, and the sources from the tag.
+#[test]
+fn a_run_by_hand_builds_the_tag_it_is_given() {
+    let workflow = workflow();
+    let input = &workflow["on"]["workflow_dispatch"]["inputs"]["tag"];
+    assert_eq!(input["required"].as_bool(), Some(true));
+    assert_eq!(
+        workflow["env"]["TAG"].as_str(),
+        Some("${{ inputs.tag || github.ref_name }}")
+    );
+    for job in ["build", "release"] {
+        let steps = workflow["jobs"][job]["steps"].as_sequence().unwrap();
+        let checkout = steps
+            .iter()
+            .find(|s| {
+                s["uses"]
+                    .as_str()
+                    .is_some_and(|u| u.starts_with("actions/checkout@"))
+            })
+            .unwrap();
+        assert_eq!(
+            checkout["with"]["ref"].as_str(),
+            Some("${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}"),
+            "{job}"
+        );
+        // The name of the ref is master there.
+        let text = serde_yaml_ng::to_string(&workflow["jobs"][job]).unwrap();
+        assert!(!text.contains("ref_name"), "{text}");
+        assert!(!text.contains("REF_NAME"), "{text}");
+    }
 }
 
 /// The value of `NAME="…"` in the script.
@@ -184,13 +216,15 @@ mod on_a_mac {
                 ("gh.log", ""),
                 ("is_draft", "true\n"),
                 ("runs", ""),
+                ("pushed", "v1.2.3\n"),
             ] {
                 std::fs::write(root.join(name), text).unwrap();
             }
             // The program it "builds" remembers the macOS version it was built for.
             project.tool(
                 "cargo",
-                "for target; do :; done; d=target/$target/release; mkdir -p $d\n\
+                "for target; do :; done; while [ \"$1\" != --target-dir ]; do shift; done\n\
+                 d=$2/$target/release; mkdir -p $d\n\
                  printf '#!/bin/sh\\necho rowq 1.2.3\\n# %s\\n' $MACOSX_DEPLOYMENT_TARGET > $d/rowq\n\
                  chmod 700 $d/rowq",
             );
@@ -212,18 +246,19 @@ mod on_a_mac {
                 "root=$(cd \"$(dirname \"$0\")/..\" && pwd)\n\
                  echo \"$*\" >> \"$root/gh.log\"\n\
                  case \"$*\" in\n\
-                 'api '*) git -C \"$root\" rev-parse HEAD;;\n\
+                 'api '*) git -C \"$root\" rev-parse \"$(cat \"$root/pushed\")\";;\n\
                  *'--json isDraft'*) cat \"$root/is_draft\";;\n\
                  'run list'*) cat \"$root/runs\";;\n\
                  'release download'*) while [ \"$1\" != --dir ]; do shift; done\n\
                    for f in \"$root\"/draft/*; do case $f in *apple*) ;; *) cp \"$f\" \"$2\";; esac; done;;\n\
-                 'release upload'*) for f; do case $f in *.gz|SHA256SUMS) cp \"$f\" \"$root/draft\";; esac; done;;\n\
+                 'release upload'*) if [ -e \"$root/cut\" ]; then rm \"$root/draft/SHA256SUMS\"; exit 1; fi\n\
+                   for f; do case $f in *.gz|SHA256SUMS) cp \"$f\" \"$root/draft\";; esac; done;;\n\
                  *'--json assets'*) cd \"$root/draft\" && shasum -a 256 -- *;;\n\
                  esac",
             );
             project.sh(
                 "git init -q && git add Cargo.toml README.md LICENSE packaging && \
-                 git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm t && \
+                 git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm t && git tag v1.2.3 && \
                  cd draft && for f in rowq-v1.2.3-x86_64-unknown-linux-gnu.tar.gz \
                  rowq-v1.2.3-aarch64-unknown-linux-gnu.tar.gz rowq_1.2.3-1_amd64.deb \
                  rowq_1.2.3-1_arm64.deb; do echo $f > $f; done && \
@@ -320,13 +355,16 @@ mod on_a_mac {
             // GitHub's machines have the usual umask, and git gives files the usual modes.
             project.sh(&format!(
                 "umask 022; chmod 755 target/{target}/release/rowq; chmod 644 README.md LICENSE\n\
-                 export GITHUB_REF_NAME={TAG} GITHUB_ENV=env BIN_NAME=rowq\n{}",
+                 export TAG={TAG} GITHUB_ENV=env BIN_NAME=rowq\n{}",
                 package.replace("${{ matrix.target }}", target)
             ));
             let name = format!("rowq-{TAG}-{target}.tar.gz");
             let theirs = listing(&project, &name);
             assert_eq!(theirs.len(), 4, "{theirs:?}");
-            let ours = listing(&project, &format!("target/macos-release/{TAG}/{name}"));
+            let ours = listing(
+                &project,
+                &format!("target/macos-release/{TAG}/files/{name}"),
+            );
             assert_eq!(ours, theirs);
         }
     }
@@ -370,7 +408,7 @@ mod on_a_mac {
     fn a_damaged_linux_file_stops_it() {
         let project = Project::new();
         project.sh("echo other > draft/rowq_1.2.3-1_amd64.deb");
-        project.refuses("the Linux files are damaged");
+        project.refuses("rowq_1.2.3-1_amd64.deb is damaged");
     }
 
     #[test]
@@ -391,14 +429,51 @@ mod on_a_mac {
     fn a_run_still_going_stops_it() {
         let project = Project::new();
         std::fs::write(project.root().join("runs"), "42\n").unwrap();
-        project.refuses("still running for v1.2.3: 42");
+        project.refuses("still running: 42");
+    }
+
+    /// `gh release upload --clobber` deletes the old file before it sends the new one.
+    #[test]
+    fn an_upload_cut_short_can_be_repeated() {
+        let project = Project::new();
+        std::fs::write(project.root().join("cut"), "").unwrap();
+        let out = project.release(&["--publish"]);
+        assert!(!out.status.success());
+        assert!(!project.gh_calls().contains("release edit"));
+        assert!(!project.root().join("draft/SHA256SUMS").exists());
+
+        std::fs::remove_file(project.root().join("cut")).unwrap();
+        let out = project.release(&["--publish"]);
+        assert!(out.status.success(), "{out:?}");
+        assert!(project.gh_calls().contains("release edit"));
+        let sums = project.sh("cd draft && shasum -a 256 -c SHA256SUMS");
+        assert_eq!(sums.matches(": OK").count(), 6, "{sums}");
     }
 
     #[test]
-    fn uncommitted_changes_stop_it() {
+    fn the_sources_are_those_of_the_tag() {
         let project = Project::new();
-        std::fs::write(project.root().join("README.md"), "other\n").unwrap();
-        project.refuses("uncommitted changes");
+        project.sh(
+            "echo later > README.md && sed -i '' s/1.2.3/1.3.0/ Cargo.toml && \
+             git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qam later",
+        );
+        let out = project.release(&[]);
+        assert!(out.status.success(), "{out:?}");
+        let name = format!("rowq-{TAG}-aarch64-apple-darwin");
+        let readme = project.sh(&format!(
+            "tar -xOzf target/macos-release/{TAG}/files/{name}.tar.gz {name}/README.md"
+        ));
+        assert_eq!(readme, "readme\n");
+    }
+
+    #[test]
+    fn a_tag_that_is_elsewhere_on_github_stops_it() {
+        let project = Project::new();
+        project.sh(
+            "git -c user.name=t -c user.email=t@t -c commit.gpgsign=false \
+             commit -q --allow-empty -m later && git rev-parse HEAD > pushed",
+        );
+        project.refuses("on GitHub");
     }
 
     #[test]
@@ -437,7 +512,7 @@ mod on_a_mac {
             let out = project
                 .command("bash")
                 .args(["-e", "-c", step["run"].as_str().unwrap()])
-                .env("GITHUB_REF_NAME", TAG)
+                .env("TAG", TAG)
                 .env("GITHUB_REPOSITORY", "denisotree/rowq")
                 .output()
                 .unwrap();
