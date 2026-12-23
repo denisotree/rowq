@@ -12,9 +12,7 @@ set -euo pipefail
 
 REPO=denisotree/rowq
 BIN_NAME=rowq
-# target:oldest macOS it runs on.  The versions are rustc's defaults, which the CI binaries
-# have in their headers; named here because C++ is otherwise built for the version of the SDK.
-TARGETS="aarch64-apple-darwin:11.0 x86_64-apple-darwin:10.12"
+TARGETS="aarch64-apple-darwin x86_64-apple-darwin"
 LINUX_TARGETS="aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu"
 
 die() {
@@ -81,31 +79,15 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 # As in release.yml.
 export CARGO_INCREMENTAL=0
 export RUSTFLAGS="-C debuginfo=0"
-# DuckDB uses the aligned operator new of macOS 10.13, and clang refuses it for 10.12 unless
-# told it is there. The CI binary needs it just the same: its C++ is built for the SDK.
-export CXXFLAGS_x86_64_apple_darwin="-faligned-allocation"
+export MACOSX_DEPLOYMENT_TARGET="11.0"
 
-for entry in $TARGETS; do
-    target=${entry%%:*}
-    macos=${entry#*:}
-    say "Building $target for macOS $macos and newer"
+for target in $TARGETS; do
+    say "Building $target for macOS $MACOSX_DEPLOYMENT_TARGET and newer"
     rustup target add --toolchain stable "$target"
-    MACOSX_DEPLOYMENT_TARGET=$macos \
-        cargo +stable build --release --locked --target-dir "$root/target" --target "$target"
+    cargo +stable build --release --locked --target-dir "$root/target" --target "$target"
+    "$root/packaging/macos/check.sh" "$target" "$root/target"
 
     bin=$root/target/$target/release/$BIN_NAME
-    arch=${target%%-*}
-    [ "$(lipo -archs "$bin")" = "${arch/aarch64/arm64}" ] || die "$bin is not for $arch"
-    # LC_BUILD_VERSION says "minos", the older LC_VERSION_MIN_MACOSX says "version".
-    found=$(vtool -show-build "$bin" | awk '
-        $1 == "cmd" { old = ($2 == "LC_VERSION_MIN_MACOSX") }
-        $1 == "minos" || (old && $1 == "version") { print $2; exit }')
-    [ "$found" = "$macos" ] || die "$bin needs macOS '$found', not $macos"
-    foreign=$(otool -L "$bin" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)' || true)
-    [ -z "$foreign" ] || die "$bin needs libraries macOS does not have: $foreign"
-    # Rosetta runs the Intel one.
-    [ "$("$bin" --version)" = "$BIN_NAME $version" ] || die "$bin --version is not $version"
-
     # Same names, contents and modes as the Package step of release.yml, whatever the umask
     # here; without this Mac's extended attributes and account name.
     staging=$BIN_NAME-$TAG-$target

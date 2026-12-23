@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The pre-built macOS binaries run on macOS 11 and newer, as they say. Up to 1.0.5 they
+  needed macOS 15.4: DuckDB inside them was built for the newest macOS.
 - A date column holding dates past 2262 or before 1677, such as `9999-12-31` for "no end
   date", compares with a date: those rows were left out of the answer.
 - Comparing a date column with a date in 2262–2554 or 1386–1677 no longer crashes.

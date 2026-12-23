@@ -155,7 +155,7 @@ fn the_script_builds_what_a_run_by_hand_leaves_out() {
     };
     let ours: BTreeSet<String> = script_value("TARGETS")
         .split(' ')
-        .map(|t| t.split_once(':').unwrap().0.to_string())
+        .map(str::to_string)
         .collect();
     let theirs = names(builds("workflow_dispatch"));
     let linux: BTreeSet<String> = script_value("LINUX_TARGETS")
@@ -167,17 +167,40 @@ fn the_script_builds_what_a_run_by_hand_leaves_out() {
     assert_eq!(&ours | &theirs, names(builds("push")));
 }
 
-/// What the binaries of v1.0.5, built on GitHub, say in their headers.
+/// Both ways to a macOS binary build it for the same macOS, the one the README names, and
+/// check it with the same script.
 #[test]
-fn the_script_names_the_oldest_macos_the_ci_binaries_run_on() {
+fn both_ways_build_for_the_same_macos() {
+    let workflow = workflow();
+    for name in ["MACOSX_DEPLOYMENT_TARGET", "RUSTFLAGS"] {
+        assert_eq!(
+            Some(script_value(name).as_str()),
+            workflow["env"][name].as_str(),
+            "{name}"
+        );
+    }
+    let macos = script_value("MACOSX_DEPLOYMENT_TARGET");
+    let major = macos.strip_suffix(".0").unwrap();
+    assert!(read("README.md").contains(&format!("macOS {major} or newer")));
+
+    let steps = workflow["jobs"]["build"]["steps"].as_sequence().unwrap();
+    let position = |name: &str| {
+        steps
+            .iter()
+            .position(|s| s["name"].as_str() == Some(name))
+            .unwrap()
+    };
+    let check = &steps[position("Check the macOS binary")];
     assert_eq!(
-        script_value("TARGETS"),
-        "aarch64-apple-darwin:11.0 x86_64-apple-darwin:10.12"
+        check["if"].as_str(),
+        Some("endsWith(matrix.target, 'apple-darwin')")
     );
-    assert_eq!(
-        Some(script_value("RUSTFLAGS").as_str()),
-        workflow()["env"]["RUSTFLAGS"].as_str()
-    );
+    assert!(check["run"]
+        .as_str()
+        .unwrap()
+        .starts_with("packaging/macos/check.sh ${{ matrix.target }} "));
+    assert!(position("Build") < position("Check the macOS binary"));
+    assert!(position("Check the macOS binary") < position("Package"));
 }
 
 /// The script and the workflow's own steps, run against stand-ins for cargo, gh and
@@ -204,11 +227,10 @@ mod on_a_mac {
             for d in ["packaging/macos", "bin", "draft"] {
                 std::fs::create_dir_all(root.join(d)).unwrap();
             }
-            std::fs::copy(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/macos/release.sh"),
-                root.join("packaging/macos/release.sh"),
-            )
-            .unwrap();
+            for script in ["packaging/macos/release.sh", "packaging/macos/check.sh"] {
+                let from = Path::new(env!("CARGO_MANIFEST_DIR")).join(script);
+                std::fs::copy(from, root.join(script)).unwrap();
+            }
             for (name, text) in [
                 ("Cargo.toml", "[package]\nversion = \"1.2.3\"\n"),
                 ("README.md", "readme\n"),
@@ -223,8 +245,12 @@ mod on_a_mac {
             // The program it "builds" remembers the macOS version it was built for.
             project.tool(
                 "cargo",
-                "for target; do :; done; while [ \"$1\" != --target-dir ]; do shift; done\n\
-                 d=$2/$target/release; mkdir -p $d\n\
+                "json=; for a; do case $a in --target-dir) dir=$2;; --target) target=$2;;\n\
+                   --message-format=*) json=1;; esac; shift; done\n\
+                 d=$dir/$target/release; out=$d/build/duckdb/out\n\
+                 if [ $json ]; then echo '{\"reason\":\"compiler-artifact\"}'\n\
+                   echo \"{\\\"reason\\\":\\\"build-script-executed\\\",\\\"out_dir\\\":\\\"$out\\\"}\"; exit; fi\n\
+                 mkdir -p $out; echo \"# ${CPP_MACOS:-$MACOSX_DEPLOYMENT_TARGET}\" > $out/libduckdb.a\n\
                  printf '#!/bin/sh\\necho rowq 1.2.3\\n# %s\\n' $MACOSX_DEPLOYMENT_TARGET > $d/rowq\n\
                  chmod 700 $d/rowq",
             );
@@ -234,12 +260,11 @@ mod on_a_mac {
                 "case $2 in *aarch64*) echo arm64;; *) echo x86_64;; esac",
             );
             project.tool(
-                "vtool",
-                "echo ' cmd LC_BUILD_VERSION'; echo \" minos $(tail -n 1 $2 | cut -c 3-)\"; echo ' version 9'",
-            );
-            project.tool(
                 "otool",
-                "echo \"$2:\"; printf '\\t/usr/lib/libSystem.B.dylib (x)\\n'",
+                "case $1 in\n\
+                 -l) echo ' cmd LC_BUILD_VERSION'; echo \" minos $(tail -n 1 $2 | cut -c 3-)\"; echo ' version 9';;\n\
+                 -L) echo \"$2:\"; printf '\\t%s (x)\\n' ${LIBRARY:-/usr/lib/libSystem.B.dylib};;\n\
+                 esac",
             );
             project.tool(
                 "gh",
@@ -297,7 +322,12 @@ mod on_a_mac {
         }
 
         fn release(&self, flags: &[&str]) -> Output {
+            self.release_with(flags, &[])
+        }
+
+        fn release_with(&self, flags: &[&str], env: &[(&str, &str)]) -> Output {
             self.command("bash")
+                .envs(env.iter().copied())
                 .args([
                     "-c",
                     "umask 077; exec packaging/macos/release.sh \"$@\"",
@@ -314,7 +344,11 @@ mod on_a_mac {
         }
 
         fn refuses(&self, reason: &str) {
-            let out = self.release(&["--publish"]);
+            self.refuses_with(&[], reason);
+        }
+
+        fn refuses_with(&self, env: &[(&str, &str)], reason: &str) {
+            let out = self.release_with(&["--publish"], env);
             assert!(!out.status.success());
             let err = String::from_utf8_lossy(&out.stderr).into_owned();
             assert!(err.contains(reason), "{err}");
@@ -476,21 +510,30 @@ mod on_a_mac {
         project.refuses("on GitHub");
     }
 
+    /// What v1.0.5 shipped: a binary that says macOS 11 with DuckDB built for macOS 26.
     #[test]
-    fn a_binary_for_a_newer_macos_stops_it() {
+    fn cpp_built_for_a_newer_macos_stops_it() {
+        let env = [("CPP_MACOS", "26.5")];
+        Project::new().refuses_with(&env, "libduckdb.a is built for macOS 26.5, not 11.0");
+    }
+
+    #[test]
+    fn cpp_built_for_an_older_macos_does_not() {
+        let out = Project::new().release_with(&[], &[("CPP_MACOS", "10.13")]);
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    #[test]
+    fn a_binary_for_another_macos_stops_it() {
         let project = Project::new();
-        project.tool("vtool", "echo ' cmd LC_BUILD_VERSION'; echo ' minos 26.0'");
-        project.refuses("needs macOS '26.0', not 11.0");
+        project.tool("otool", "echo ' cmd LC_BUILD_VERSION'; echo ' minos 26.0'");
+        project.refuses("is for macOS '26.0', not 11.0");
     }
 
     #[test]
     fn a_homebrew_library_stops_it() {
-        let project = Project::new();
-        project.tool(
-            "otool",
-            "echo \"$2:\"; printf '\\t/opt/homebrew/lib/liblzma.5.dylib (x)\\n'",
-        );
-        project.refuses("/opt/homebrew/lib/liblzma.5.dylib");
+        let library = "/opt/homebrew/lib/liblzma.5.dylib";
+        Project::new().refuses_with(&[("LIBRARY", library)], library);
     }
 
     #[test]

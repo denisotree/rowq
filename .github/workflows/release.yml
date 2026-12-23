@@ -22,6 +22,9 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
   CARGO_INCREMENTAL: "0"
   RUSTFLAGS: "-C debuginfo=0"
+  # The oldest macOS the binaries run on. Without it the C++ of DuckDB is built for the
+  # version of the SDK, and up to v1.0.5 rowq did not start before macOS 15.4.
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
   build:
@@ -79,6 +82,12 @@ jobs:
         env:
           CARGO_BUILD_JOBS: "2"
         run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Check the macOS binary
+        if: endsWith(matrix.target, 'apple-darwin')
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: packaging/macos/check.sh ${{ matrix.target }} "$PWD/target"
 
       # packaging/macos/release.sh packs the same way.
       - name: Package
