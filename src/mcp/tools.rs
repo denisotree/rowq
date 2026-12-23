@@ -422,7 +422,9 @@ pub fn definitions(write: bool) -> Vec<Value> {
                  or approximate (floating point, about 15 digits — logarithms, trigonometry, \
                  fractional powers, irr). Quote the value as returned.\n\
                  Operators: + - * / % ^ (power, right-associative; -2^2 is -4), comparisons \
-                 == != < > <= >=, and / or / not, parentheses, lists [1, 2, 3]. Constants: pi, e.\n\
+                 == != < > <= >=, and / or / not, parentheses, lists [1, 2, 3]. Constants: pi, e. \
+                 No dates: 2026-01-01 is refused — compute with dates in rowq_query; a \
+                 subtraction has spaces, 2026 - 01 - 01.\n\
                  Math: abs, round(x[, places]) (half away from zero), floor, ceil, trunc, sqrt, \
                  exp, ln, log10, log(x[, base]), sin, cos, tan, asin, acos, atan (radians), \
                  radians, degrees, min, max, factorial, gcd, lcm, if(cond, a, b).\n\

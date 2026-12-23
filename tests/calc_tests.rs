@@ -330,3 +330,42 @@ fn distribution_edges_and_mistakes() {
     assert!(error("binom_cdf(2, 10, 1.5)").contains("from 0 to 1"));
     assert!(error("poisson_cdf(2, -1)").contains("mean"));
 }
+
+/// `2026-01-01` would be 2024: refused by the rule of the table's formulas, in their words.
+#[test]
+fn a_date_without_quotes_is_refused() {
+    for (expr, date) in [
+        ("2026-01-01", "2026-01-01"),
+        ("max(1, 2024-10-31)", "2024-10-31"),
+        ("2026-12-23 - 2026-01-01", "2026-12-23"),
+        // The typographic minus subtracts here, so it can hide a date too.
+        ("2026−01−01", "2026-01-01"),
+    ] {
+        let err = error(expr);
+        let hint = format!(
+            "A date is written in quotes: \"{date}\". To subtract numbers, put spaces around \
+             the minus signs"
+        );
+        assert!(err.contains(&hint), "{expr}: {err}");
+        // Quotes alone would only meet the next error: there are no strings here.
+        assert!(err.contains("rowq_query"), "{expr}: {err}");
+    }
+    let err = run(&json!({"steps": [
+        {"name": "a", "expr": "1"},
+        {"name": "b", "expr": "a + 2026-01-01"},
+    ]}))
+    .unwrap_err();
+    assert!(err.starts_with("b (a + 2026-01-01): "), "{err}");
+}
+
+#[test]
+fn a_subtraction_of_numbers_is_still_one() {
+    assert_calc("2026 - 1 - 1", "2024", "exact");
+    assert_calc("2026 - 01 - 01", "2024", "exact");
+    assert_calc("2024 -10 -31", "1983", "exact");
+    assert_calc("2026-1-1", "2024", "exact");
+    assert_calc("12024-10-31", "11983", "exact");
+    assert_calc("2024-10-310", "1704", "exact");
+    assert_calc("2024-10-31.5", "1982.5", "exact");
+    assert_calc("2024-10", "2014", "exact");
+}

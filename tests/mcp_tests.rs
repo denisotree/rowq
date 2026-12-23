@@ -2939,3 +2939,23 @@ fn mean_is_avg() {
     let mean = query(&mut server, ops("mean"));
     assert_eq!(avg["rows"], mean["rows"]);
 }
+
+/// `rowq_calc` answered 2024 to `2026-01-01`: a wrong number the model had no reason to doubt.
+#[test]
+fn calc_refuses_a_date_without_quotes_as_a_formula_does() {
+    let mut server = Server::new();
+    let hint = "A date is written in quotes: \"2026-01-01\". To subtract numbers, put spaces \
+                around the minus signs";
+    let calc = call_expecting_failure(&mut server, "rowq_calc", json!({"expr": "2026-01-01"}));
+    assert!(calc.contains(hint), "{calc}");
+    let formula = call_expecting_failure(
+        &mut server,
+        "rowq_query",
+        json!({"source": {"path": "test_data/sample.csv"},
+               "ops": [{"compute": {"name": "x", "expr": "2026-01-01"}}]}),
+    );
+    assert!(formula.contains(hint), "{formula}");
+
+    let out = call(&mut server, "rowq_calc", json!({"expr": "2026 - 1 - 1"}));
+    assert_eq!(out["result"]["value"], "2024");
+}

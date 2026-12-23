@@ -326,6 +326,10 @@ fn tokenize(src: &str) -> Res<Vec<Tok>> {
             || (c == '.' && chars.get(i + 1).is_some_and(char::is_ascii_digit))
         {
             let start = i;
+            // The quotes it asks for are for a formula: there are no strings here.
+            crate::data::expression::refuse_bare_date(&chars[start..]).map_err(|why| {
+                format!("{why}. rowq_calc has no dates: compute with them in rowq_query")
+            })?;
             while i < chars.len()
                 && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == '_')
             {
