@@ -28,9 +28,19 @@ pub fn add_seconds(dt: DateTime, secs: i64) -> Option<DateTime> {
     dt.checked_add(SignedDuration::from_secs(secs)).ok()
 }
 
-/// Whole seconds from `b` to `a`, a part of one dropped.
-pub fn seconds_between(a: DateTime, b: DateTime) -> i64 {
-    a.duration_since(b).as_secs()
+/// Seconds from `b` to `a`, with their fraction.
+pub fn seconds_between(a: DateTime, b: DateTime) -> f64 {
+    seconds_of(a.duration_since(b).as_nanos())
+}
+
+/// `ns` nanoseconds as seconds. Counted in microseconds when they hold it whole, for more
+/// of those fit a float without rounding.
+pub fn seconds_of(ns: i128) -> f64 {
+    if ns % 1_000 == 0 {
+        (ns / 1_000) as f64 / 1e6
+    } else {
+        ns as f64 / 1e9
+    }
 }
 
 /// Nanoseconds since the epoch. An `i64` of them ends in 2262.

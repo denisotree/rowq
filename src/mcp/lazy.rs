@@ -624,18 +624,15 @@ fn lower(lf: LazyFrame, shell: &DataFrame, op: &Op) -> Result<Option<Lowered>, S
                         Some((name.clone(), dtype)),
                     )));
                 }
-                // A date difference is turned into seconds after the fact, and a form
-                // Polars rejects for these types (`len` of a number) is computed row by
-                // row: both the in-memory path's to finish.  Run on no rows, the form
-                // meets its types without reading the file.
+                // A form Polars rejects for these types (`len` of a number) is computed
+                // row by row, which is the in-memory path's to do.  Run on no rows, the
+                // form meets its types without reading the file.
                 let Ok(e) = parsed.to_polars_expr_with(Some(schema.as_ref())) else {
                     return Ok(None);
                 };
                 match crate::data::expression::output_type(&e, schema.as_ref()) {
-                    Some(t) if !matches!(t, DataType::Duration(_)) => {
-                        lf.with_column(e.alias(name.as_str()))
-                    }
-                    _ => return Ok(None),
+                    Some(_) => lf.with_column(e.alias(name.as_str())),
+                    None => return Ok(None),
                 }
             }
             Op::Sort(keys) => {

@@ -229,6 +229,16 @@ fn as_text(
 ) -> Result<polars::lazy::dsl::Expr, String> {
     use polars::prelude::DataType;
     let x = e.to_polars_expr_with(schema)?;
+    // Seconds have a fraction as a rule, and the two engines write one differently.
+    if schema.is_some_and(|s| {
+        has_elapsed(e, s) && output_type(&x, s).is_none_or(|t| t.is_primitive_numeric())
+    }) {
+        return Err(
+            "a length of time is a number of seconds here; its text is made row by row, in a \
+             computed column"
+                .to_string(),
+        );
+    }
     let float = matches!(e, Expr::ColumnRef(name)
         if matches!(schema.and_then(|s| s.get(name.as_str())), Some(DataType::Float32 | DataType::Float64)));
     Ok(match temporal_kind(e, schema) {
@@ -262,9 +272,28 @@ fn count_literal(e: &Expr) -> Option<u64> {
     }
 }
 
+/// Whether `e` comes out as a date or a datetime, told by its form: the one place that
+/// knows, so that a moment is one wherever it stands. [`moment_type`] adds the unit.
 fn temporal_kind(e: &Expr, schema: Option<&polars::prelude::Schema>) -> Option<Temporal> {
     use polars::prelude::DataType;
+    let kind = |e: &Expr| temporal_kind(e, schema);
     match e {
+        Expr::Literal(Value::Date(_)) => Some(Temporal::Date),
+        Expr::Literal(Value::Datetime(_)) => Some(Temporal::Datetime),
+        Expr::If {
+            then_branch,
+            else_branch,
+            ..
+        } => match (kind(then_branch), kind(else_branch)) {
+            // Polars makes one column of a date and a datetime: of datetimes.
+            (Some(a), Some(b)) if a != b => Some(Temporal::Datetime),
+            (a, b) => a.or(b),
+        },
+        // Moved by a number it is what it was; a moment less a moment is a number.
+        Expr::BinOp { op, left, right } => match (op, kind(left), kind(right)) {
+            (Op::Add | Op::Sub, moved @ Some(_), None) | (Op::Add, None, moved @ Some(_)) => moved,
+            _ => None,
+        },
         Expr::ColumnRef(name) => match schema?.get(name.as_str())? {
             DataType::Date => Some(Temporal::Date),
             DataType::Datetime(_, _) => Some(Temporal::Datetime),
@@ -273,9 +302,214 @@ fn temporal_kind(e: &Expr, schema: Option<&polars::prelude::Schema>) -> Option<T
         Expr::FunctionCall { name, args } => match name.as_str() {
             "from_epoch" => Some(Temporal::Datetime),
             "date" if temporal_kind(args.first()?, schema).is_some() => Some(Temporal::Date),
-            "time_bucket" => temporal_kind(args.first()?, schema),
+            "time_bucket" | "min" | "max" => temporal_kind(args.first()?, schema),
+            "mean" => temporal_kind(args.first()?, schema).map(|_| Temporal::Datetime),
             _ => None,
         },
+        _ => None,
+    }
+}
+
+/// The type of `e`, lowered to `lowered`, when it is a date or a datetime.
+fn moment_type(
+    e: &Expr,
+    lowered: &polars::lazy::dsl::Expr,
+    schema: &polars::prelude::Schema,
+) -> Option<polars::prelude::DataType> {
+    use polars::prelude::DataType;
+    // A date literal is lowered to its midnight, but counts as a date.
+    if matches!(e, Expr::Literal(Value::Date(_))) {
+        return Some(DataType::Date);
+    }
+    temporal_kind(e, Some(schema))
+        .and_then(|_| output_type(lowered, schema))
+        .filter(|t| matches!(t, DataType::Date | DataType::Datetime(..)))
+}
+
+/// Whether `found` holds for `e` or any part of it.
+fn any_part(e: &Expr, found: &dyn Fn(&Expr) -> bool) -> bool {
+    let has = |e: &Expr| any_part(e, found);
+    found(e)
+        || match e {
+            Expr::ColumnRef(_) | Expr::Literal(_) => false,
+            Expr::BinOp { left, right, .. } => has(left) || has(right),
+            Expr::FunctionCall { args, .. } => args.iter().any(has),
+            Expr::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => has(cond) || has(then_branch) || has(else_branch),
+            Expr::InList { left, list } => has(left) || list.iter().any(has),
+            Expr::Not(inner) | Expr::IsNull(inner) => has(inner),
+        }
+}
+
+/// Whether a length of time takes part in `e`: a difference of moments, or a column of
+/// durations.
+fn has_elapsed(e: &Expr, schema: &polars::prelude::Schema) -> bool {
+    use polars::prelude::DataType;
+    any_part(e, &|e| match e {
+        Expr::ColumnRef(name) => {
+            matches!(schema.get(name.as_str()), Some(DataType::Duration(_)))
+        }
+        Expr::BinOp {
+            op: Op::Sub,
+            left,
+            right,
+        } => {
+            temporal_kind(left, Some(schema)).is_some()
+                && temporal_kind(right, Some(schema)).is_some()
+        }
+        _ => false,
+    })
+}
+
+/// Whether `e` asks about the whole table, which the row-by-row path cannot answer.
+fn has_aggregate(e: &Expr) -> bool {
+    any_part(
+        e,
+        &|e| matches!(e, Expr::FunctionCall { name, .. } if matches!(name.as_str(), "sum" | "count" | "mean" | "min" | "max")),
+    )
+}
+
+/// `x` as a float over `divisor`, rounded once, as the row-by-row path divides. Polars
+/// turns a division by a constant into a multiplication by its reciprocal, which is off in
+/// the last digit for one value in three.
+fn divided(x: polars::lazy::dsl::Expr, divisor: f64) -> polars::lazy::dsl::Expr {
+    use polars::prelude::{ChunkApply, DataType, Field, IntoColumn};
+    x.cast(DataType::Float64).map(
+        move |c| Ok(c.f64()?.apply_values(|v| v / divisor).into_column()),
+        |_, field| Ok(Field::new(field.name().clone(), DataType::Float64)),
+    )
+}
+
+/// How many nanoseconds one tick of a date or a datetime is.
+fn tick_nanos(dtype: &polars::prelude::DataType) -> i128 {
+    use polars::prelude::{DataType, TimeUnit};
+    match dtype {
+        DataType::Date => 86_400_000_000_000,
+        DataType::Datetime(TimeUnit::Milliseconds, _) => 1_000_000,
+        DataType::Datetime(TimeUnit::Microseconds, _) => 1_000,
+        _ => 1,
+    }
+}
+
+/// `l - r` over two moments, as a number: days between dates, seconds otherwise. A number
+/// at once, for Polars' own `Duration` enters any formula around it as a count of ticks.
+///
+/// One function of both sides rather than a formula over them: a formula names a side more
+/// than once, and doubles in size with each level of a nested one.
+fn moments_apart(
+    (l, lt): (polars::lazy::dsl::Expr, polars::prelude::DataType),
+    (r, rt): (polars::lazy::dsl::Expr, polars::prelude::DataType),
+) -> polars::lazy::dsl::Expr {
+    use polars::prelude::{arity, DataType, Field, Float64Chunked, IntoColumn};
+    let in_days = lt == DataType::Date && rt == DataType::Date;
+    let (per_l, per_r) = (tick_nanos(&lt), tick_nanos(&rt));
+    // Through the type first: a date literal is a datetime here.
+    let ticks = |x: polars::lazy::dsl::Expr, t| x.cast(t).cast(DataType::Int64);
+    ticks(l, lt).map_many(
+        move |sides| {
+            let apart: Float64Chunked = arity::broadcast_binary_elementwise(
+                sides[0].i64()?,
+                sides[1].i64()?,
+                |l: Option<i64>, r: Option<i64>| {
+                    let (l, r) = (i128::from(l?), i128::from(r?));
+                    Some(if in_days {
+                        (l - r) as f64
+                    } else {
+                        temporal::seconds_of(l * per_l - r * per_r)
+                    })
+                },
+            );
+            Ok(apart.with_name(sides[0].name().clone()).into_column())
+        },
+        &[ticks(r, rt)],
+        |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::Float64)),
+    )
+}
+
+/// A moment moved by a number, forward or `back`, as the row-by-row path moves it: a date
+/// by whole days, a datetime by seconds to the microsecond. NULL past what Polars can show,
+/// and for a number that is not one.
+fn moved(
+    moment: polars::lazy::dsl::Expr,
+    dtype: polars::prelude::DataType,
+    by: polars::lazy::dsl::Expr,
+    back: bool,
+) -> polars::lazy::dsl::Expr {
+    use polars::prelude::{arity, DataType, Field, Int64Chunked, IntoColumn, TimeUnit};
+    let sign = if back { -1.0 } else { 1.0 };
+    let per_tick = tick_nanos(&dtype);
+    // In microseconds, which hold any fraction added, unless the column is finer.
+    let out = match &dtype {
+        DataType::Datetime(TimeUnit::Milliseconds, zone) => {
+            DataType::Datetime(TimeUnit::Microseconds, zone.clone())
+        }
+        other => other.clone(),
+    };
+    let per_out = tick_nanos(&out);
+    let last = i128::from(POLARS_LAST_SECOND) * 1_000_000_000;
+    moment
+        .cast(dtype.clone())
+        .cast(DataType::Int64)
+        .map_many(
+            move |sides| {
+                let moved: Int64Chunked = arity::broadcast_binary_elementwise(
+                    sides[0].i64()?,
+                    sides[1].f64()?,
+                    |start: Option<i64>, by: Option<f64>| {
+                        let (start, by) = (i128::from(start?) * per_tick, by? * sign);
+                        let (step, scale) = if dtype == DataType::Date {
+                            (by.trunc(), per_tick)
+                        } else {
+                            ((by * 1e6).round(), 1_000)
+                        };
+                        if step.is_nan() || step.abs() >= i64::MAX as f64 {
+                            return None;
+                        }
+                        let end = start + step as i128 * scale;
+                        (end.abs() <= last)
+                            .then(|| i64::try_from(end / per_out).ok())
+                            .flatten()
+                    },
+                );
+                Ok(moved.with_name(sides[0].name().clone()).into_column())
+            },
+            &[by.cast(DataType::Float64)],
+            |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::Int64)),
+        )
+        // A date is 32 bits, and holds every day within `last`.
+        .cast(if out == DataType::Date {
+            DataType::Int32
+        } else {
+            DataType::Int64
+        })
+        .cast(out)
+}
+
+/// `left + right` or `left - right` where a moment takes part: the difference of two, or
+/// one moved by a number. `None` for any other sum, which is Polars' own; so is a moment and
+/// a number with no length of time or aggregate about them, which Polars refuses and the
+/// row-by-row path answers.
+fn moment_arithmetic(
+    op: Op,
+    (left, l): (&Expr, &polars::lazy::dsl::Expr),
+    (right, r): (&Expr, &polars::lazy::dsl::Expr),
+    schema: &polars::prelude::Schema,
+) -> Option<polars::lazy::dsl::Expr> {
+    let moves = |e: &Expr, x: &polars::lazy::dsl::Expr| {
+        (has_elapsed(e, schema) || has_aggregate(left) || has_aggregate(right))
+            && output_type(x, schema).is_some_and(|t| t.is_primitive_numeric())
+    };
+    match (moment_type(left, l, schema), moment_type(right, r, schema)) {
+        (Some(lt), Some(rt)) if op == Op::Sub => {
+            Some(moments_apart((l.clone(), lt), (r.clone(), rt)))
+        }
+        (Some(lt), None) if moves(right, r) => Some(moved(l.clone(), lt, r.clone(), op == Op::Sub)),
+        (None, Some(rt)) if op == Op::Add && moves(left, l) => {
+            Some(moved(r.clone(), rt, l.clone(), false))
+        }
         _ => None,
     }
 }
@@ -682,7 +916,22 @@ impl Expr {
         schema: Option<&polars::prelude::Schema>,
     ) -> Result<polars::lazy::dsl::Expr, String> {
         match self {
-            Expr::ColumnRef(name) => Ok(crate::data::column_expr(name.as_str())),
+            Expr::ColumnRef(name) => {
+                let x = crate::data::column_expr(name.as_str());
+                // A length of time is a number of seconds, as a difference of moments is.
+                use polars::prelude::{DataType, TimeUnit};
+                Ok(match schema.and_then(|s| s.get(name.as_str())) {
+                    Some(DataType::Duration(unit)) => divided(
+                        x.cast(DataType::Int64),
+                        match unit {
+                            TimeUnit::Nanoseconds => 1e9,
+                            TimeUnit::Microseconds => 1e6,
+                            TimeUnit::Milliseconds => 1e3,
+                        },
+                    ),
+                    _ => x,
+                })
+            }
             Expr::Literal(val) => match val {
                 // An integral value is emitted as an integer. JSON has a single
                 // number type, so an id arrives here as `f64`; comparing it
@@ -708,6 +957,11 @@ impl Expr {
             Expr::BinOp { op, left, right } => {
                 let l = left.to_polars_expr_with(schema)?;
                 let r = right.to_polars_expr_with(schema)?;
+                if let (Op::Add | Op::Sub, Some(schema)) = (op, schema) {
+                    if let Some(made) = moment_arithmetic(*op, (left, &l), (right, &r), schema) {
+                        return Ok(made);
+                    }
+                }
                 Ok(match op {
                     Op::Add => l + r,
                     Op::Sub => l - r,
@@ -809,18 +1063,21 @@ impl Expr {
                     .to_polars_expr_with(schema)?
                     .count()
                     .cast(polars::prelude::DataType::Float64)),
-                "mean" if args.len() == 1 => Ok(args[0]
-                    .to_polars_expr_with(schema)?
-                    .mean()
-                    .cast(polars::prelude::DataType::Float64)),
-                "max" if args.len() == 1 => Ok(args[0]
-                    .to_polars_expr_with(schema)?
-                    .max()
-                    .cast(polars::prelude::DataType::Float64)),
-                "min" if args.len() == 1 => Ok(args[0]
-                    .to_polars_expr_with(schema)?
-                    .min()
-                    .cast(polars::prelude::DataType::Float64)),
+                "mean" | "max" | "min" if args.len() == 1 => {
+                    let x = args[0].to_polars_expr_with(schema)?;
+                    // Of moments it is a moment: as a float it would be a count of ticks.
+                    let moment = schema.is_some_and(|s| moment_type(&args[0], &x, s).is_some());
+                    let x = match name.as_str() {
+                        "mean" => x.mean(),
+                        "max" => x.max(),
+                        _ => x.min(),
+                    };
+                    Ok(if moment {
+                        x
+                    } else {
+                        x.cast(polars::prelude::DataType::Float64)
+                    })
+                }
                 // Casting to text so a value of any type can be compared with
                 // a string — polars refuses `numeric == ""` outright.
                 "text" if args.len() == 1 => as_text(&args[0], schema),
@@ -1049,7 +1306,13 @@ impl Expr {
                             return add_seconds(*dt, -*secs);
                         }
                         if let (Value::Datetime(dt1), Value::Datetime(dt2)) = (&l, &r) {
-                            return Value::Number(temporal::seconds_between(*dt1, *dt2) as f64);
+                            return Value::Number(temporal::seconds_between(*dt1, *dt2));
+                        }
+                        // A date beside a datetime is the moment it starts.
+                        if let (Value::Datetime(dt1), Value::Datetime(dt2)) =
+                            (at_midnight(&l), at_midnight(&r))
+                        {
+                            return Value::Number(temporal::seconds_between(dt1, dt2));
                         }
                     }
                     _ => {}
@@ -1105,14 +1368,6 @@ impl Expr {
                         }
                         _ => Value::Null,
                     }
-                } else if op == &Op::Sub {
-                    if let (Value::Date(d1), Value::Date(d2)) = (&l, &r) {
-                        return Value::Number(days_between(*d1, *d2));
-                    }
-                    if let (Value::Datetime(dt1), Value::Datetime(dt2)) = (&l, &r) {
-                        return Value::Number(temporal::seconds_between(*dt1, *dt2) as f64);
-                    }
-                    Value::Null
                 } else {
                     Value::Null
                 }
@@ -1448,14 +1703,23 @@ fn infer(text: &str) -> Value {
     }
 }
 
-/// `date + days`, or NULL past the calendar's range.
+/// `date + days`, or NULL past the calendar's range or for a number that is not one.
 fn add_days(d: Date, days: f64) -> Value {
+    if days.is_nan() {
+        return Value::Null;
+    }
     temporal::add_days(d, days as i64).map_or(Value::Null, Value::Date)
 }
 
-/// `datetime + seconds`, or NULL past the calendar's range.
+/// `datetime + seconds`, or NULL past the calendar's range or for a number that is not one.
+/// The seconds count to the microsecond: a float of them holds no finer part reliably, and
+/// `0.1 + 0.2` would leave its noise in the column.
 fn add_seconds(dt: DateTime, secs: f64) -> Value {
-    temporal::add_seconds(dt, secs as i64).map_or(Value::Null, Value::Datetime)
+    let micros = (secs * 1e6).round();
+    if !micros.is_finite() || micros.abs() >= i64::MAX as f64 {
+        return Value::Null;
+    }
+    from_nanos(temporal::nanos(dt) + micros as i128 * 1_000)
 }
 
 /// Days from `b` to `a`.
@@ -2873,6 +3137,513 @@ mod tests {
             let got = [0, 1].map(|row| parsed.eval(row, &lookup, &df).to_string());
             assert_eq!(got, want, "{expr}");
         }
+    }
+
+    /// What `expr` gives in each row of a table where `t`, `u` are text, so it runs row by
+    /// row, and `n` is a number.
+    fn over_text_moments(expr: &str, rows: &[(&str, &str, f64)]) -> Vec<Value> {
+        let (df, lookup) = frame_of(vec![
+            Series::new("t".into(), rows.iter().map(|r| r.0).collect::<Vec<_>>()),
+            Series::new("u".into(), rows.iter().map(|r| r.1).collect::<Vec<_>>()),
+            Series::new("n".into(), rows.iter().map(|r| r.2).collect::<Vec<_>>()),
+        ]);
+        let parsed = Expr::parse(expr).unwrap();
+        (0..rows.len())
+            .map(|row| parsed.eval(row, &lookup, &df))
+            .collect()
+    }
+
+    /// Seconds added to a datetime count to the microsecond: the rest is float noise.
+    #[test]
+    fn a_fraction_of_a_second_moves_a_datetime() {
+        let row = [("2026-01-15 10:30:00.123456", "", 0.0)];
+        for (expr, want) in [
+            ("t + 0.5", "2026-01-15 10:30:00.623456"),
+            ("0.5 + t", "2026-01-15 10:30:00.623456"),
+            ("t - 0.5", "2026-01-15 10:29:59.623456"),
+            ("t + (0 - 0.5)", "2026-01-15 10:29:59.623456"),
+            ("t + 0.1", "2026-01-15 10:30:00.223456"),
+            ("t + (0.1 + 0.2)", "2026-01-15 10:30:00.423456"),
+            // As a float this is 100000000.09999999404.
+            ("t + 100000000.1", "2029-03-17 20:16:40.223456"),
+            ("t + 0.0000004", "2026-01-15 10:30:00.123456"),
+            ("t + 0.0000006", "2026-01-15 10:30:00.123457"),
+            ("t - 0.0000006", "2026-01-15 10:30:00.123455"),
+        ] {
+            assert_eq!(over_text_moments(expr, &row)[0].to_string(), want, "{expr}");
+        }
+        let nanos = [("2026-01-15 10:30:00.123456789", "", 0.0)];
+        assert_eq!(
+            over_text_moments("t + 0.1", &nanos)[0].to_string(),
+            "2026-01-15 10:30:00.223456789"
+        );
+    }
+
+    #[test]
+    fn a_difference_of_datetimes_keeps_its_fraction() {
+        let a = "2026-01-15 10:30:00.123456";
+        let b = "2026-01-15 10:29:59.623456";
+        let rows = [
+            (a, b, 0.0),
+            (b, a, 0.0),
+            (a, a, 0.0),
+            ("2026-01-15 10:30:00.1", "2026-01-15 10:30:00", 0.0),
+            ("2026-01-15 10:30:00.1", "2025-01-15 10:30:00", 0.0),
+            ("2026-01-15 10:30:00", "2026-01-15 10:30:00.000000001", 0.0),
+        ];
+        assert_eq!(
+            over_text_moments("t - u", &rows),
+            [0.5, -0.5, 0.0, 0.1, 31_536_000.1, -1e-9].map(Value::Number)
+        );
+    }
+
+    /// A number of seconds that is not one, or leads past the calendar, gives no moment.
+    #[test]
+    fn seconds_past_the_calendar_or_not_a_number_give_null() {
+        let t = "2026-01-15 10:30:00.123456";
+        let rows = [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1e12,
+            -1e12,
+            1e13,
+            1e300,
+            f64::MAX,
+            f64::MIN,
+        ]
+        .map(|n| (t, "", n));
+        for expr in ["t + n", "n + t", "t - n"] {
+            assert_eq!(
+                over_text_moments(expr, &rows),
+                vec![Value::Null; rows.len()],
+                "{expr}"
+            );
+        }
+    }
+
+    /// Days added to a date that are not a number give no date.
+    #[test]
+    fn days_that_are_not_a_number_give_null() {
+        let rows = [f64::NAN, f64::INFINITY, f64::MIN].map(|n| ("2026-01-15", "", n));
+        for expr in ["t + n", "n + t", "t - n"] {
+            assert_eq!(
+                over_text_moments(expr, &rows),
+                vec![Value::Null; rows.len()],
+                "{expr}"
+            );
+        }
+    }
+
+    /// Columns of moments in every unit, `d`, `e` dates, and `k` a length of time. The rows:
+    /// half a second apart, the reverse, microseconds, nothing, far from 1970, missing.
+    fn moments() -> (
+        crate::data::dataframe::DataFrame,
+        HashMap<&'static str, usize>,
+    ) {
+        use polars::prelude::{DataType, TimeUnit};
+        let t = [
+            Some("2026-01-15 10:30:00.123456"),
+            Some("2026-01-15 10:29:59.623456"),
+            Some("2026-01-15 10:30:00.000003"),
+            Some("2026-01-15 10:30:00"),
+            Some("2200-01-15 10:30:00.1"),
+            None,
+        ];
+        let u = [
+            Some("2026-01-15 10:29:59.623456"),
+            Some("2026-01-15 10:30:00.123456"),
+            Some("2026-01-15 10:30:00"),
+            Some("2026-01-15 10:30:00"),
+            Some("1700-01-15 10:30:00"),
+            Some("2026-01-15 10:30:00"),
+        ];
+        let column = |name: &str, texts: [Option<&str>; 6], unit: TimeUnit, extra: i128| {
+            let per = match unit {
+                TimeUnit::Milliseconds => 1_000_000,
+                TimeUnit::Microseconds => 1_000,
+                TimeUnit::Nanoseconds => 1,
+            };
+            let ticks = texts.map(|t| {
+                t.map(|t| {
+                    let ns = temporal::nanos(temporal::parse_datetime(t).unwrap()) + extra;
+                    ns.div_euclid(per) as i64
+                })
+            });
+            Series::new(name.into(), ticks)
+                .cast(&DataType::Datetime(unit, None))
+                .unwrap()
+        };
+        let date = |name: &str, days: [Option<i32>; 6]| {
+            Series::new(name.into(), days)
+                .cast(&DataType::Date)
+                .unwrap()
+        };
+        let later = [20_468, 20_461, 0, 1, -9_999].map(Some);
+        let earlier = [20_461, 20_468, 0, 0, 90_000, 0].map(Some);
+        let [a, b, c, d, e] = later;
+        frame_of(vec![
+            column("tm", t, TimeUnit::Milliseconds, 0),
+            column("um", u, TimeUnit::Milliseconds, 0),
+            column("tu", t, TimeUnit::Microseconds, 0),
+            column("uu", u, TimeUnit::Microseconds, 0),
+            column("tn", t, TimeUnit::Nanoseconds, 7),
+            column("un", u, TimeUnit::Nanoseconds, 0),
+            date("d", [a, b, c, d, e, None]),
+            date("e", earlier),
+            Series::new(
+                "k".into(),
+                [
+                    Some(500_000i64),
+                    Some(-500_000),
+                    Some(3),
+                    Some(0),
+                    None,
+                    Some(1),
+                ],
+            )
+            .cast(&DataType::Duration(TimeUnit::Microseconds))
+            .unwrap(),
+        ])
+    }
+
+    /// What Polars gives for `expr`, a value for each row.
+    fn vectorised(expr: &str, df: &crate::data::dataframe::DataFrame) -> Vec<Value> {
+        use polars::prelude::{AnyValue, IntoLazy, TimeUnit};
+        let lowered = Expr::parse(expr)
+            .unwrap()
+            .to_polars_expr_with(Some(df.df.schema().as_ref()))
+            .unwrap_or_else(|e| panic!("{expr} must lower: {e}"));
+        let out = df
+            .df
+            .clone()
+            .lazy()
+            .with_column(lowered.alias("made"))
+            .collect()
+            .unwrap_or_else(|e| panic!("{expr} must run: {e}"));
+        let made = out.column("made").unwrap();
+        (0..made.len())
+            .map(|i| match made.get(i).unwrap() {
+                AnyValue::Null => Value::Null,
+                AnyValue::Boolean(b) => Value::Boolean(b),
+                AnyValue::Date(n) => add_days(Date::constant(1970, 1, 1), f64::from(n)),
+                AnyValue::Datetime(n, unit, _) | AnyValue::DatetimeOwned(n, unit, _) => {
+                    from_nanos(match unit {
+                        TimeUnit::Milliseconds => n as i128 * 1_000_000,
+                        TimeUnit::Microseconds => n as i128 * 1_000,
+                        TimeUnit::Nanoseconds => n as i128,
+                    })
+                }
+                other if other.is_primitive_numeric() => {
+                    Value::Number(other.extract::<f64>().unwrap())
+                }
+                other => Value::String(format!("{other:?}")),
+            })
+            .collect()
+    }
+
+    /// A difference inside a formula is in seconds, or days between dates, not in ticks.
+    #[test]
+    fn a_difference_inside_a_formula_is_in_seconds_or_days() {
+        let (df, _) = moments();
+        let mut wrong = Vec::new();
+        for (expr, want) in [
+            ("(tu - uu) / 2", Value::Number(0.25)),
+            ("tu - uu > 100", Value::Boolean(false)),
+            ("if(tu - uu > 100, 1, 0)", Value::Number(0.0)),
+            ("tu - uu == 0.5", Value::Boolean(true)),
+            ("if(tu > uu, tu - uu, 7)", Value::Number(0.5)),
+            ("round(tu - uu, 1)", Value::Number(0.5)),
+            ("abs(uu - tu)", Value::Number(0.5)),
+            ("d - e", Value::Number(7.0)),
+            ("(d - e) / 2", Value::Number(3.5)),
+            ("d - e > 7", Value::Boolean(false)),
+            ("date(tu) - e", Value::Number(7.0)),
+        ] {
+            let got = vectorised(expr, &df)[0].clone();
+            if got != want {
+                wrong.push(format!("{expr}: {got:?}, not {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Whatever the units of the columns, a formula over their difference gives the same
+    /// vectorised as row by row, to the last digit.
+    #[test]
+    fn a_difference_inside_a_formula_agrees_on_both_paths() {
+        let (df, lookup) = moments();
+        let mut differences = vec!["d - e".to_string(), "e - d".to_string()];
+        for t in ["tm", "tu", "tn", "d"] {
+            for u in ["um", "uu", "un"] {
+                differences.push(format!("{t} - {u}"));
+                differences.push(format!("{u} - {t}"));
+            }
+        }
+        let forms = "@; (@) + 1; 1 + (@); (@) - 1; 1 - (@); (@) * 2; 0.5 * (@); (@) / 2; \
+             (@) / 4 + 1; -(@); @ > 100; @ < 0; @ >= 0.5; @ <= 0.5; @ == 0.5; @ != 0.5; \
+             @ == 0; 0.5 < @; @ == 0.000003; @ == 7; abs(@); floor(@); (@) + (tu - um); \
+             (@) - (d - e); (@) * (tn - uu); (@) in (0.5, 7); (@) in (0, 7); tu + (@); \
+             tu - (@); (@) + tm; tn + (@); tu + (@) * 2; tm - (@) / 4; d + (@); d - (@); \
+             (@) + d; tu + if(@ > 0, tm - um, tn - un)";
+        for difference in &differences {
+            for form in forms.split("; ") {
+                let expr = form.replace('@', difference);
+                let parsed = Expr::parse(&expr).unwrap();
+                let mut slow: Vec<Value> = (0..df.df.height())
+                    .map(|row| parsed.eval(row, &lookup, &df))
+                    .collect();
+                // A column of nanoseconds ends in 2262.
+                if form == "tn + (@)" {
+                    for v in &mut slow {
+                        if matches!(v, Value::Datetime(t) if i64::try_from(temporal::nanos(*t)).is_err())
+                        {
+                            *v = Value::Null;
+                        }
+                    }
+                }
+                // Nothing equals, or differs from, a missing value to Polars; row by row
+                // the answer is no, or yes, for any numbers.
+                let rows = if form.contains("==") || form.contains("!=") {
+                    5
+                } else {
+                    6
+                };
+                assert_eq!(vectorised(&expr, &df)[..rows], slow[..rows], "{expr}");
+            }
+        }
+    }
+
+    /// Dividing by a constant is multiplying by its reciprocal in Polars, off in the last
+    /// digit for one value in three: `a - b == 0.000003` was false then. One row and many:
+    /// a column of one is a constant to Polars.
+    #[test]
+    fn a_difference_is_exact_to_the_last_digit() {
+        use polars::prelude::{DataType, TimeUnit};
+        let ticks: Vec<i64> = (-2_000..2_000)
+            .chain((0..2_000).map(|i| 31_536_000_100_000 + i * 7_919))
+            .collect();
+        for rows in [ticks, vec![3], vec![7]] {
+            for unit in [TimeUnit::Microseconds, TimeUnit::Nanoseconds] {
+                let moment = |name: &str, v: Vec<i64>| {
+                    Series::new(name.into(), v)
+                        .cast(&DataType::Datetime(unit, None))
+                        .unwrap()
+                };
+                let zeros = vec![0; rows.len()];
+                let (df, lookup) = frame_of(vec![moment("a", rows.clone()), moment("b", zeros)]);
+                let parsed = Expr::parse("a - b").unwrap();
+                let slow: Vec<Value> = (0..rows.len())
+                    .map(|row| parsed.eval(row, &lookup, &df))
+                    .collect();
+                assert_eq!(vectorised("a - b", &df), slow, "{unit:?}");
+            }
+        }
+    }
+
+    /// `min`, `max` and `mean` of moments are moments, so a difference with one is a length
+    /// of time. They exist on the vectorised path alone.
+    #[test]
+    fn a_difference_with_an_aggregate_is_in_seconds_or_days() {
+        use polars::prelude::{DataType, TimeUnit};
+        let ms = DataType::Datetime(TimeUnit::Milliseconds, None);
+        let (df, _) = frame_of(vec![
+            Series::new("t".into(), [1_000i64, 3_000])
+                .cast(&ms)
+                .unwrap(),
+            Series::new("u".into(), [0i64, 2_500]).cast(&ms).unwrap(),
+            Series::new("d".into(), [10i32, 13])
+                .cast(&DataType::Date)
+                .unwrap(),
+        ]);
+        for (expr, want) in [
+            ("max(t) - min(u)", [3.0, 3.0]),
+            ("t - min(t)", [0.0, 2.0]),
+            ("(max(t) - t) / 2", [1.0, 0.0]),
+            ("t - mean(t)", [-1.0, 1.0]),
+            ("sum(t - u)", [1.5, 1.5]),
+            ("mean(t - u)", [0.75, 0.75]),
+            ("max(t - u)", [1.0, 1.0]),
+            ("d - min(d)", [0.0, 3.0]),
+            ("max(d) - d", [3.0, 0.0]),
+            ("max(d) - min(d)", [3.0, 3.0]),
+            // The mean of dates is a moment within a day.
+            ("mean(d) - min(d)", [129_600.0, 129_600.0]),
+        ] {
+            assert_eq!(vectorised(expr, &df), want.map(Value::Number), "{expr}");
+        }
+        for (expr, want) in [
+            (
+                "t + sum(t - u)",
+                ["1970-01-01 00:00:02.500", "1970-01-01 00:00:04.500"],
+            ),
+            ("max(t)", ["1970-01-01 00:00:03", "1970-01-01 00:00:03"]),
+            ("max(t) - 1", ["1970-01-01 00:00:02", "1970-01-01 00:00:02"]),
+            (
+                "t + mean(2.5)",
+                ["1970-01-01 00:00:03.500", "1970-01-01 00:00:05.500"],
+            ),
+            ("1 + min(d)", ["1970-01-12", "1970-01-12"]),
+            ("max(d)", ["1970-01-14", "1970-01-14"]),
+        ] {
+            let got: Vec<String> = vectorised(expr, &df).iter().map(Value::to_string).collect();
+            assert_eq!(got, want, "{expr}");
+        }
+        let last_second = [Value::Boolean(false), Value::Boolean(true)];
+        assert_eq!(vectorised("t > max(t) - 1", &df), last_second);
+        let (text, _) = shown_on_both_paths("text(max(t))", &df, &HashMap::new());
+        assert_eq!(text[0], "1970-01-01 00:00:03");
+    }
+
+    /// However a moment is made — by a condition, an aggregate, a shift, or one within
+    /// another — a difference with it is what the difference of the finished columns is.
+    #[test]
+    fn a_difference_of_nested_moments_is_that_of_their_columns() {
+        let (mut df, _) = moments();
+        let plain = ["tu", "un", "d", "from_epoch(1768473000, \"s\")"];
+        let around = [
+            "if(tm > um, @, uu)",
+            "if(tm > um, e, @)",
+            "@ + (tu - uu)",
+            "@ - (d - e) / 2",
+            "(tu - uu) + @",
+            "@ + max(k)",
+            "max(@)",
+            "min(@)",
+            "mean(@)",
+            "date(@)",
+            "time_bucket(@, \"1h\")",
+        ];
+        let once: Vec<String> = plain
+            .iter()
+            .flat_map(|x| around.map(|form| form.replace('@', x)))
+            .collect();
+        let twice = once
+            .iter()
+            .flat_map(|x| around.map(|form| form.replace('@', &format!("({x})"))));
+        let nested: Vec<String> = once.iter().cloned().chain(twice).collect();
+        let others = ["tm", "d", "max(if(tm > um, tu, uu))"];
+        for (i, other) in others.iter().enumerate() {
+            let parsed = Expr::parse(other).unwrap();
+            df.add_computed_column(&format!("other{i}"), &parsed, 0)
+                .unwrap();
+        }
+        for x in &nested {
+            let mut df = df.clone();
+            df.add_computed_column("made", &Expr::parse(x).unwrap(), 0)
+                .unwrap();
+            for (i, other) in others.iter().enumerate() {
+                for (whole, columns) in [
+                    (format!("({x}) - {other}"), format!("made - other{i}")),
+                    (
+                        format!("({other} - ({x})) / 2"),
+                        format!("(other{i} - made) / 2"),
+                    ),
+                ] {
+                    let got = vectorised(&whole, &df);
+                    assert_eq!(got, vectorised(&columns, &df), "{whole}");
+                    assert!(
+                        got.iter().any(|v| matches!(v, Value::Number(_))),
+                        "{whole}: {got:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A column of lengths of time, as Parquet and Arrow hold them, counts in seconds too,
+    /// alone and beside a difference.
+    #[test]
+    fn a_duration_column_counts_in_seconds() {
+        let (df, _) = moments();
+        for (expr, want) in [
+            ("k", Value::Number(0.5)),
+            ("k / 2", Value::Number(0.25)),
+            ("k > 1", Value::Boolean(false)),
+            ("k == tu - uu", Value::Boolean(true)),
+            ("k > tu - uu", Value::Boolean(false)),
+            ("k - (tu - uu)", Value::Number(0.0)),
+            ("tu - uu - k", Value::Number(0.0)),
+            ("k + (tu - uu)", Value::Number(1.0)),
+            ("if(tu > uu, k, tu - uu)", Value::Number(0.5)),
+            ("max(k)", Value::Number(0.5)),
+        ] {
+            assert_eq!(vectorised(expr, &df)[0], want, "{expr}");
+        }
+        for (expr, want) in [
+            ("uu + k", "2026-01-15 10:30:00.123456"),
+            ("k + uu", "2026-01-15 10:30:00.123456"),
+            ("tu - k", "2026-01-15 10:29:59.623456"),
+        ] {
+            assert_eq!(vectorised(expr, &df)[0].to_string(), want, "{expr}");
+        }
+    }
+
+    /// A moment moved past what a datetime holds, or by no number, is NULL, not a panic
+    /// and not a wrapped date.
+    #[test]
+    fn a_moment_moved_out_of_range_is_null() {
+        let (df, _) = moments();
+        for by in ["1000000000000000", "0 - 1000000000000000", "ln(0 - 1)"] {
+            for t in ["tm", "tu", "tn", "d"] {
+                let expr = format!("{t} + ((tu - uu) * 0 + ({by}))");
+                assert_eq!(vectorised(&expr, &df), vec![Value::Null; 6], "{expr}");
+            }
+        }
+    }
+
+    /// The two engines write a fraction differently, so the text of a difference is the row
+    /// path's to make; a pivot, which has none, refuses it.
+    #[test]
+    fn the_text_of_a_difference_is_left_to_the_row_path() {
+        let (df, lookup) = moments();
+        let schema = df.df.schema().clone();
+        for expr in [
+            "text(tu - uu)",
+            "contains(tu - uu, \"5\")",
+            "text(k)",
+            "text(k * 2)",
+        ] {
+            let err = Expr::parse(expr)
+                .unwrap()
+                .to_polars_expr_with(Some(schema.as_ref()))
+                .unwrap_err();
+            assert!(err.contains("row by row"), "{expr}: {err}");
+        }
+        let text = Expr::parse("text((tu - uu) * 2)").unwrap();
+        assert_eq!(text.eval(0, &lookup, &df), Value::String("1".into()));
+        // A formula that only tests a difference is no text of it.
+        assert!(Expr::parse("text(if(tu - uu > 1, \"a\", \"b\"))")
+            .unwrap()
+            .to_polars_expr_with(Some(schema.as_ref()))
+            .is_ok());
+    }
+
+    /// A long formula lowers soon:
+    /// what type its parts have is asked only where a moment can be.
+    #[test]
+    fn a_long_chain_of_differences_lowers_quickly() {
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(|| {
+                let (df, _) = moments();
+                let started = std::time::Instant::now();
+                for expr in [
+                    format!("tu{}", " + (tm - um)".repeat(150)),
+                    format!("tu - uu{}", " - (tm - um)".repeat(900)),
+                    format!("tu - uu{}", " - 1".repeat(900)),
+                ] {
+                    let lowered = Expr::parse(&expr)
+                        .unwrap()
+                        .to_polars_expr_with(Some(df.df.schema().as_ref()));
+                    assert!(lowered.is_ok());
+                }
+                let took = started.elapsed();
+                assert!(took.as_secs() < 10, "{took:?}");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     /// A moment written with an offset is that instant in UTC, as every datetime

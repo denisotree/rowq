@@ -203,7 +203,15 @@ amount / sum(amount)     # this row's share of the table
 |------------|---------|
 | `date + n` / `date - n` | Add / subtract `n` **days** |
 | `date1 - date2` | Number of **days** between two dates |
-| `datetime + n` / `datetime - n` | Add / subtract `n` **seconds** |
+| `datetime + n` / `datetime - n` | Add / subtract `n` **seconds**; a fraction counts to the microsecond |
+| `datetime1 - datetime2` | Number of **seconds** between two datetimes, with the fraction |
+| `date - datetime`, `datetime - date` | Number of **seconds**, the date counted from its midnight |
+
+A difference is a number inside a larger formula too: `(end - start) / 60` is minutes,
+`end - start > 3600` is longer than an hour. A Parquet or Arrow column of durations
+counts in seconds the same way. `min` and `max` of dates are dates, and of datetimes
+datetimes, so `d - min(d)` is the days since the first one; `mean` of either is a
+datetime.
 
 ```text
 order_date + 30          # 30 days later

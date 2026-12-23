@@ -31,6 +31,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A datetime computed row by row, such as `t + 1`, keeps its microseconds, and its
   nanoseconds too; it was cut to milliseconds. Only when the column also holds a moment
   past 2262 or before 1677 is it cut to microseconds.
+- Row by row, `t + 0.5` and `t - 0.5` move a datetime by half a second, and `t - u` keeps
+  the fraction of a second; it was dropped. The seconds added are rounded to the
+  microsecond. Adding NaN to a date or a datetime gives NULL, not the same date.
+- The difference of two datetime columns inside a larger formula is in seconds: it was a
+  count of microseconds, so `(t - u) / 2`, `t - u > 100` and `sum(t - u)` were wrong. A
+  Parquet or Arrow column of durations counts in seconds there too.
+- The difference of two date columns is in days, as documented; it was in seconds.
+- The difference of datetime columns in different units keeps its finest digits.
+- `min` and `max` of dates or datetimes in a formula are dates or datetimes, and `mean` is
+  a datetime. They were numbers of days or ticks, so `max(t) - min(u)` was wrong and
+  `d - min(d)` was NULL. A number moves them as it moves a column: `t > max(t) - 3600`
+  keeps the last hour.
+- Row by row, a date less a datetime is in seconds; it was NULL.
 
 ## [1.0.5] - 2026-12-08
 
