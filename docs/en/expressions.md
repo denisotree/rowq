@@ -40,7 +40,7 @@ In the input prompt, press `Tab` to autocomplete column names.
 | Number | `42`, `3.14`, `-5` |
 | Negation | A leading minus is an expression: `-quantity`, `if(x, a, -b)` |
 | String | `"Engineering"`, `"N/A"` |
-| Date | `2024-01-31` (`YYYY-MM-DD`) |
+| Date | `"2024-01-31"` (`YYYY-MM-DD`), in quotes: without them it is a subtraction |
 
 ## Operators
 
@@ -201,7 +201,7 @@ amount / sum(amount)     # this row's share of the table
 
 | Expression | Meaning |
 |------------|---------|
-| `date + n` / `date - n` | Add / subtract `n` **days** |
+| `date + n` / `date - n` | Add / subtract `n` whole **days**; a fraction is dropped, so `+ 1.5` is one day and `+ 0.5` none |
 | `date1 - date2` | Number of **days** between two dates |
 | `datetime + n` / `datetime - n` | Add / subtract `n` **seconds**; a fraction counts to the microsecond |
 | `datetime1 - datetime2` | Number of **seconds** between two datetimes, with the fraction |

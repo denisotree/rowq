@@ -2822,6 +2822,27 @@ mod tests {
         assert!(Expr::parse("x in (1, 2) and not frob(y)").is_err());
     }
 
+    /// A date holds no time of day, so it moves by whole days: a fraction is dropped,
+    /// towards zero, forward and back.
+    #[test]
+    fn a_date_moves_by_whole_days_on_both_paths() {
+        let (df, lookup) = moments();
+        for (by, days) in [("1.5", 1), ("0.5", 0), ("(0 - 0.5)", 0), ("(0 - 1.5)", -1)] {
+            for (op, sign) in [("+", 1), ("-", -1)] {
+                let want = Value::Date(
+                    temporal::add_days(Date::constant(1970, 1, 1), 20_468 + days * sign).unwrap(),
+                );
+                for d in ["d", "\"2026-01-15\""] {
+                    let plain = Expr::parse(&format!("{d} {op} {by}")).unwrap();
+                    assert_eq!(plain.eval(0, &lookup, &df), want, "{d} {op} {by}");
+                }
+                // A length of time in the formula sends it down the vectorised path.
+                let expr = format!("d {op} ((tu - uu) * 0 + {by})");
+                assert_eq!(vectorised(&expr, &df)[0], want, "{expr}");
+            }
+        }
+    }
+
     /// One number column `v`, and a way to evaluate an expression over it on both paths:
     /// Polars (the one 35M rows go through) and the row-by-row interpreter.
     fn numbers(
