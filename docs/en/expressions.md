@@ -216,7 +216,8 @@ amount / sum(amount)     # this row's share of the table
 
 A difference is a number inside a larger formula too: `(end - start) / 60` is minutes,
 `end - start > 3600` is longer than an hour. A Parquet or Arrow column of durations
-counts in seconds the same way. `min` and `max` of dates are dates, and of datetimes
+counts in seconds the same way, though the table shows `500ms`; a filter of the MCP
+server compares it as seconds too (`{"col": "k", "op": "gt", "value": 0.5}`). `min` and `max` of dates are dates, and of datetimes
 datetimes, so `d - min(d)` is the days since the first one; `mean` of either is a
 datetime.
 

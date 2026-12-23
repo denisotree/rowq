@@ -44,6 +44,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `d - min(d)` was NULL. A number moves them as it moves a column: `t > max(t) - 3600`
   keeps the last hour.
 - Row by row, a date less a datetime is in seconds; it was NULL.
+- `==` and `!=` with a missing value give NULL row by row, as they did vectorised: a row
+  select `x != 1` took the rows with no `x` or left them, by which way the formula ran.
+  `in` with a missing value in its list and no match gives NULL too.
+- `a / 3` and `log(x, 3)` are exact to the last digit when vectorised: for one value in
+  three the last digit was off, and `a / 7 == b` could be false for equal values.
+- A Parquet or Arrow column of durations can be filtered with `is_empty` and `not_empty`,
+  and is a number of seconds row by row too, where it was the text `500ms`: `text(k)` and
+  `concat` write `0.5`. A filter that compares it with such text says to write seconds.
+
+### Docs
+
+- `date + n` counts whole days: a fraction is dropped.
+- A date in a formula is written in quotes: `2024-01-31` is a subtraction.
+- What `==`, `!=` and `in` answer for a missing value.
 
 ## [1.0.5] - 2026-12-08
 

@@ -136,9 +136,12 @@ fn binop(op: Op, left: Expr, right: Expr) -> Expr {
 /// The emptiness test goes through [`Expr::IsNull`] rather than a comparison
 /// against null, which is null and therefore never true; and the empty-string
 /// half compares the column *as text*, because `"" == 5` is a type error rather
-/// than a false.
-fn is_empty_expr(col: &str) -> Expr {
+/// than a false.  A length of time is never an empty string, and has no text there.
+fn is_empty_expr(col: &str, shape: Shape) -> Expr {
     let column = || Expr::ColumnRef(col.to_string());
+    if shape == Shape::Seconds {
+        return Expr::IsNull(Box::new(column()));
+    }
     binop(
         Op::Or,
         Expr::IsNull(Box::new(column())),
@@ -164,6 +167,9 @@ enum Shape {
     AsIs,
     /// Numeric column: a quoted number is the number it spells.
     Numeric,
+    /// A column of lengths of time: a number of seconds, as in a formula.  The table shows
+    /// `500ms`, so text is refused with what to write instead.
+    Seconds,
     /// Date or datetime against something that is not a moment — a pattern, a word:
     /// compare the ISO text of both sides, the text the column shows.
     IsoText,
@@ -174,15 +180,30 @@ enum Shape {
 }
 
 fn shape_for(df: &DataFrame, col: &str) -> Result<Shape, String> {
-    Ok(match df.columns[df.column_index(col)?].col_type {
+    let index = df.column_index(col)?;
+    if matches!(
+        df.df.columns().get(index).map(|c| c.dtype()),
+        Some(polars::prelude::DataType::Duration(_))
+    ) {
+        return Ok(Shape::Seconds);
+    }
+    Ok(match df.columns[index].col_type {
         t if t.is_numeric() => Shape::Numeric,
         ColumnType::Date | ColumnType::Datetime => Shape::IsoText,
         _ => Shape::AsIs,
     })
 }
 
+/// Why text does not go with the column `col` of lengths of time.
+fn not_seconds(what: &str, col: &str) -> String {
+    format!(
+        "{what}: the column '{col}' holds lengths of time, which are compared as a number of \
+         seconds — 0.5 for 500ms, 90 for 1m 30s"
+    )
+}
+
 /// Reshape one literal to suit the column it is compared against.
-fn fit(value: &Value, shape: Shape) -> Result<Value, String> {
+fn fit(value: &Value, shape: Shape, col: &str) -> Result<Value, String> {
     Ok(match (shape, value) {
         // `"30"` where `30` was meant is a slip worth absorbing; `"a lot"` is
         // not, and stays a type error rather than a guess.
@@ -190,6 +211,11 @@ fn fit(value: &Value, shape: Shape) -> Result<Value, String> {
             s.trim()
                 .parse::<f64>()
                 .map_err(|_| format!("'{}' is not a number, and the column holds numbers", s))?,
+        ),
+        (Shape::Seconds, Value::String(s)) => Value::Number(
+            s.trim()
+                .parse::<f64>()
+                .map_err(|_| not_seconds(&format!("'{}' is not a number", s), col))?,
         ),
         (Shape::IsoText, other) => Value::String(other.to_string()),
         (Shape::Moment, v) => moment(v).unwrap_or_else(|| v.clone()),
@@ -262,7 +288,7 @@ impl Predicate {
 
         let operand = |value: &Operand| -> Result<Expr, String> {
             match value {
-                Operand::Literal(v) => Ok(Expr::Literal(fit(v, shape)?)),
+                Operand::Literal(v) => Ok(Expr::Literal(fit(v, shape, &self.col)?)),
                 Operand::Column(name) => Ok(side(name)),
                 Operand::List(_) => {
                     Err("this operator takes a single value, not a list".to_string())
@@ -281,8 +307,11 @@ impl Predicate {
             PredOp::Ge => simple(Op::Geq),
             PredOp::Lt => simple(Op::Lt),
             PredOp::Le => simple(Op::Leq),
-            PredOp::IsEmpty => Ok(is_empty_expr(&self.col)),
-            PredOp::NotEmpty => Ok(Expr::Not(Box::new(is_empty_expr(&self.col)))),
+            PredOp::IsEmpty => Ok(is_empty_expr(&self.col, shape)),
+            PredOp::NotEmpty => Ok(Expr::Not(Box::new(is_empty_expr(&self.col, shape)))),
+            PredOp::Contains if shape == Shape::Seconds => {
+                Err(not_seconds("'contains' matches text", &self.col))
+            }
             PredOp::Contains => {
                 let pattern = match &self.value {
                     Operand::Literal(Value::String(s)) => s.clone(),
@@ -300,9 +329,13 @@ impl Predicate {
                     binop(
                         Op::Geq,
                         column.clone(),
-                        Expr::Literal(fit(&bounds[0], shape)?),
+                        Expr::Literal(fit(&bounds[0], shape, &self.col)?),
                     ),
-                    binop(Op::Leq, column, Expr::Literal(fit(&bounds[1], shape)?)),
+                    binop(
+                        Op::Leq,
+                        column,
+                        Expr::Literal(fit(&bounds[1], shape, &self.col)?),
+                    ),
                 )),
                 _ => Err("'between' takes a two-element [low, high] array".to_string()),
             },
@@ -312,7 +345,7 @@ impl Predicate {
                         left: Box::new(column),
                         list: items
                             .iter()
-                            .map(|v| fit(v, shape).map(Expr::Literal))
+                            .map(|v| fit(v, shape, &self.col).map(Expr::Literal))
                             .collect::<Result<_, _>>()?,
                     };
                     Ok(if self.op == PredOp::In {

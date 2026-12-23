@@ -1252,20 +1252,27 @@ impl Expr {
                 Value::Boolean(inner.eval(row_idx, col_lookup, df) == Value::Null)
             }
             // A text column is text: read by its look, `007` became 7 and `nan` NaN.
-            Expr::ColumnRef(name) => match col_lookup.get(name.as_str()) {
-                Some(&col_idx) if df.is_null_physical(row_idx, col_idx) => Value::Null,
-                Some(&col_idx)
-                    if df
-                        .df
-                        .columns()
-                        .get(col_idx)
-                        .is_some_and(|c| c.dtype() == &polars::prelude::DataType::String) =>
-                {
-                    Value::String(df.get_physical(row_idx, col_idx))
+            Expr::ColumnRef(name) => {
+                use polars::prelude::{AnyValue, DataType};
+                let Some(&col_idx) = col_lookup.get(name.as_str()) else {
+                    return Value::Null;
+                };
+                if df.is_null_physical(row_idx, col_idx) {
+                    return Value::Null;
                 }
-                Some(&col_idx) => infer(&df.get_physical(row_idx, col_idx)),
-                None => Value::Null,
-            },
+                let column = df.df.columns().get(col_idx);
+                match column.map(|c| c.dtype()) {
+                    Some(DataType::String) => Value::String(df.get_physical(row_idx, col_idx)),
+                    // A length of time is a number of seconds; shown, it is `500ms`.
+                    Some(DataType::Duration(_)) => match column.map(|c| c.get(row_idx)) {
+                        Some(Ok(AnyValue::Duration(ticks, unit))) => {
+                            Value::Number(ticks as f64 / ticks_per_second(unit))
+                        }
+                        _ => Value::Null,
+                    },
+                    _ => infer(&df.get_physical(row_idx, col_idx)),
+                }
+            }
             Expr::BinOp { op, left, right } => {
                 let l = left.eval(row_idx, col_lookup, df);
                 let r = right.eval(row_idx, col_lookup, df);
@@ -3699,7 +3706,7 @@ mod tests {
     /// alone and beside a difference.
     #[test]
     fn a_duration_column_counts_in_seconds() {
-        let (df, _) = moments();
+        let (df, lookup) = moments();
         for (expr, want) in [
             ("k", Value::Number(0.5)),
             ("k / 2", Value::Number(0.25)),
@@ -3713,6 +3720,11 @@ mod tests {
             ("max(k)", Value::Number(0.5)),
         ] {
             assert_eq!(vectorised(expr, &df)[0], want, "{expr}");
+            if !expr.contains("max") {
+                let parsed = Expr::parse(expr).unwrap();
+                let slow: Vec<Value> = (0..6).map(|i| parsed.eval(i, &lookup, &df)).collect();
+                assert_eq!(vectorised(expr, &df), slow, "{expr}, row by row");
+            }
         }
         for (expr, want) in [
             ("uu + k", "2026-01-15 10:30:00.123456"),
