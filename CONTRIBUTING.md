@@ -73,7 +73,7 @@ src/
   ui/             — ratatui rendering (table, charts, popups, bars)
 docs/
   en/, ru/        — user guides in English and Russian
-packaging/        — Homebrew, Debian, APT and AUR packaging files
+packaging/        — Homebrew, Debian, APT and AUR packaging files, the macOS release script
 tests/            — integration tests
 test_data/        — fixture files for tests
 ```

@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v[0-9]*'
+  # By hand on a tag, when GitHub has no macOS machine to give: Linux only, into a draft
+  # that packaging/macos/release.sh completes and publishes from a Mac.
+  #   gh workflow run release.yml --ref vX.Y.Z
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -14,34 +18,39 @@ env:
 jobs:
   build:
     name: Build ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    # Intel is cross-compiled on arm64: a cold build on macos-15-intel ran past the
+    # 90-minute limit for v0.11.1, while arm64 finishes in about 40.
+    runs-on: ${{ matrix.os || 'macos-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - x86_64-apple-darwin
+          - aarch64-apple-darwin
+        exclude:
+          - target: ${{ github.event_name == 'workflow_dispatch' && 'x86_64-apple-darwin' || '' }}
+          - target: ${{ github.event_name == 'workflow_dispatch' && 'aarch64-apple-darwin' || '' }}
+        # Linux only: GitHub applies `include` after `exclude`, so an entry for a macOS
+        # target here would bring it back into a run by hand.
         include:
           # Linux builds on 22.04 so the binary and the .deb need glibc 2.35 at
           # most: Debian 12 and Ubuntu 22.04 cannot run a 24.04 build.
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            archive: tar.gz
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
             deb: true
-          - os: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-            archive: tar.gz
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
             deb: true
-            cargo_build_jobs: "2"
-          # Intel is cross-compiled on arm64: a cold build on macos-15-intel ran past
-          # the 90-minute limit for v0.11.1, while arm64 finishes in about 40.
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            archive: tar.gz
-            cargo_build_jobs: "2"
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
-            cargo_build_jobs: "2"
     steps:
+      - name: Refuse a run that is not on a tag
+        if: github.ref_type != 'tag'
+        run: |
+          echo "::error::Run it on a release tag: gh workflow run release.yml --ref vX.Y.Z"
+          exit 1
+
       - uses: actions/checkout@v7
 
       - name: Install Rust stable
@@ -63,11 +72,11 @@ jobs:
 
       - name: Build
         env:
-          CARGO_BUILD_JOBS: ${{ matrix.cargo_build_jobs || '2' }}
+          CARGO_BUILD_JOBS: "2"
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Package (Unix)
-        if: matrix.archive == 'tar.gz'
+      # packaging/macos/release.sh packs the same way.
+      - name: Package
         shell: bash
         run: |
           TAG="${GITHUB_REF_NAME}"
@@ -112,6 +121,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      # A run by hand holds no macOS files: over a published release it would leave a
+      # SHA256SUMS without them and replace archives whose hashes the channels have.
+      - name: Refuse to touch a published release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
+            if [ "$draft" != true ]; then
+              echo "::error::$GITHUB_REF_NAME is already published"
+              exit 1
+            fi
+          elif [ "$draft" != "release not found" ]; then
+            echo "::error::$draft"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # full history needed for git-cliff
@@ -138,6 +164,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
+          draft: ${{ github.event_name == 'workflow_dispatch' }}
           # Just the one glob: SHA256SUMS is written into that directory a step
           # earlier, so naming it again uploaded it twice and the second upload
           # 404'd on the asset the first had already replaced — leaving the release
@@ -149,6 +176,8 @@ jobs:
   apt:
     name: APT repository
     needs: release
+    # release.sh starts it for a draft, once that is published.
+    if: github.event_name == 'push'
     permissions:
       contents: write
     uses: ./.github/workflows/apt.yml
