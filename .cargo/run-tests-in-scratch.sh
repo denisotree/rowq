@@ -6,8 +6,9 @@ case "${1##*/}" in
     rowq) exec "$@" ;;
 esac
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
-TMPDIR="$root/.tmp/test-run.$$"
-mkdir -p "$TMPDIR" || exit 1
+mkdir -p "$root/.tmp" || exit 1
+# Always a new one: what a killed run left behind is not this run's to use or remove.
+TMPDIR=$(mktemp -d "$root/.tmp/test-run.XXXXXX") || exit 1
 export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 trap 'exit 130' INT
