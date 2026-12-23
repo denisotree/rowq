@@ -58,6 +58,9 @@ age * 2
 число или дата — `sku * 2`, `code == 7`, `year(updated_at)` и `updated_at - 7` работают и
 с текстовыми колонками.
 
+Деление на ноль даёт NULL, и `0 / 0` тоже, поэтому `a / b > 5` не выделит строку, где `b`
+равно 0. В `rowq_calc` это ошибка.
+
 ```text
 salary > 90000
 department == "Engineering"

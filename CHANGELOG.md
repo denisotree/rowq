@@ -55,9 +55,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Parquet or Arrow column of durations can be filtered with `is_empty` and `not_empty`,
   and is a number of seconds row by row too, where it was the text `500ms`: `text(k)` and
   `concat` write `0.5`. A filter that compares it with such text says to write seconds.
+- A division by zero is NULL when vectorised, `0 / 0` included, as it was row by row: it
+  was an infinity or NaN, so `a / b > 5` took the row or left it by which way the formula
+  ran, and one such row made `sum(a / b)` infinite or NaN.
 
 ### Docs
 
+- A division by zero in a formula is NULL.
 - `date + n` counts whole days: a fraction is dropped.
 - A date in a formula is written in quotes.
 - What `==`, `!=` and `in` answer for a missing value.

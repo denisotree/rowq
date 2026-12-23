@@ -425,15 +425,17 @@ fn has_aggregate(e: &Expr) -> bool {
 /// `l / r` as floats, rounded once, as the row-by-row path divides. Polars turns a division
 /// by a single value into a multiplication by its reciprocal, which is off in the last digit
 /// for one value in three; by a column of them it divides.
+/// A division by zero is NULL, as it is there.
 fn quotient(l: polars::lazy::dsl::Expr, r: polars::lazy::dsl::Expr) -> polars::lazy::dsl::Expr {
     use polars::prelude::{ChunkApply, ChunkFullNull, DataType, Field, Float64Chunked, IntoColumn};
     l.cast(DataType::Float64).map_many(
         |sides| {
-            let (l, r) = (sides[0].f64()?, sides[1].f64()?);
+            let l = sides[0].f64()?;
+            let r = sides[1].f64()?.apply(|v| v.filter(|v| *v != 0.0));
             let out = match (r.len(), r.get(0)) {
                 (1, Some(divisor)) => l.apply_values(|v| v / divisor),
                 (1, None) => Float64Chunked::full_null(l.name().clone(), l.len()),
-                _ => l / r,
+                _ => l / &r,
             };
             Ok(out.into_column())
         },
@@ -3040,6 +3042,92 @@ mod tests {
                 .unwrap();
             let got: Vec<Option<f64>> = out.column("m").unwrap().f64().unwrap().iter().collect();
             let want: Vec<Option<f64>> = (0..n / 2).map(|g| Some(want(g))).collect();
+            assert_eq!(got, want, "{expr}");
+        }
+    }
+
+    /// A division by zero is NULL whichever path runs it, never an infinity or NaN: with
+    /// one, `a / b > 5` took the row or left it by which way the formula ran.
+    #[test]
+    fn division_by_zero_is_null_on_both_paths() {
+        let floats = frame_of(vec![
+            Series::new(
+                "a".into(),
+                [Some(9.0), Some(0.0), Some(-9.0), Some(12.0), None],
+            ),
+            Series::new("b".into(), [0.0, 0.0, -0.0, 2.0, 0.0]),
+        ]);
+        let ints = frame_of(vec![
+            Series::new("a".into(), [Some(9i64), Some(0), Some(-9), Some(12), None]),
+            Series::new("b".into(), [0i64, 0, 0, 2, 0]),
+        ]);
+        let (yes, no) = (Value::Boolean(true), Value::Boolean(false));
+        for (df, lookup) in [&floats, &ints] {
+            // What the fourth row, the only one with a divisor, gives; the rest are NULL.
+            for (expr, fourth) in [
+                ("a / b", Value::Number(6.0)),
+                ("a / 0", Value::Null),
+                ("a / (0 - 0.0)", Value::Null),
+                ("0 / b", Value::Number(0.0)),
+                ("0 / 0", Value::Null),
+                ("a / (b - b)", Value::Null),
+                ("a / b + 1", Value::Number(7.0)),
+                ("a / b > 5", yes.clone()),
+                ("not (a / b > 5)", no.clone()),
+                ("a / 0 > 5", Value::Null),
+                ("a / 0 < 5", Value::Null),
+            ] {
+                let want = [Value::Null, Value::Null, Value::Null, fourth, Value::Null];
+                let parsed = Expr::parse(expr).unwrap();
+                let slow: Vec<Value> = (0..5).map(|row| parsed.eval(row, lookup, df)).collect();
+                assert_eq!(slow, want, "{expr} row by row");
+                assert_eq!(vectorised(expr, df), want, "{expr} vectorised");
+            }
+        }
+        // A frame of one row, whose divisor column is a single value as a constant is.
+        for a in [9.0, 0.0] {
+            let (df, lookup) = frame_of(vec![
+                Series::new("a".into(), [a]),
+                Series::new("b".into(), [0.0]),
+            ]);
+            let slow = Expr::parse("a / b").unwrap().eval(0, &lookup, &df);
+            assert_eq!(slow, Value::Null, "{a} / 0 row by row");
+            assert_eq!(
+                vectorised("a / b", &df),
+                [Value::Null],
+                "{a} / 0 vectorised"
+            );
+        }
+    }
+
+    /// The same in a group, where a pivot formula runs: only the group whose divisor is
+    /// zero is NULL.
+    #[test]
+    fn division_by_zero_within_a_group_is_null() {
+        use polars::prelude::{col, IntoLazy};
+        let (df, _) = frame_of(vec![
+            Series::new("g".into(), [1i64, 1, 2, 2]),
+            Series::new("v".into(), [3.0, 5.0, 3.0, 5.0]),
+            Series::new("w".into(), [1.0, -1.0, 1.0, 1.0]),
+        ]);
+        for (expr, want) in [
+            ("sum(v) / sum(w)", [None, Some(4.0)]),
+            ("sum(v) / 0", [None, None]),
+            ("sum(v / (w + 1))", [Some(1.5), Some(4.0)]),
+        ] {
+            let lowered = Expr::parse(expr)
+                .unwrap()
+                .to_polars_expr_with(Some(df.df.schema().as_ref()))
+                .unwrap();
+            let out = df
+                .df
+                .clone()
+                .lazy()
+                .group_by_stable([col("g")])
+                .agg([lowered.alias("m")])
+                .collect()
+                .unwrap();
+            let got: Vec<Option<f64>> = out.column("m").unwrap().f64().unwrap().iter().collect();
             assert_eq!(got, want, "{expr}");
         }
     }
