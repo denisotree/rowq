@@ -982,12 +982,13 @@ impl Expr {
             }
             Expr::Not(inner) => Ok(inner.to_polars_expr_with(schema)?.not()),
             Expr::IsNull(inner) => Ok(inner.to_polars_expr_with(schema)?.is_null()),
-            // Dates and datetimes as equalities, each lowered against the column's
-            // own unit: an IN list as a Series holds numbers and text.
+            // An IN list as a Series holds numbers and text. Any other is so many
+            // equalities: a date is lowered against the column's own unit, a column
+            // is compared row by row, and a NULL in it leaves a miss NULL.
             Expr::InList { left, list }
-                if list
+                if !list
                     .iter()
-                    .any(|e| matches!(e, Expr::Literal(Value::Date(_) | Value::Datetime(_)))) =>
+                    .all(|e| matches!(e, Expr::Literal(Value::Number(_) | Value::String(_)))) =>
             {
                 list.iter()
                     .map(|item| {
@@ -1013,27 +1014,16 @@ impl Expr {
                 });
                 let mut polars_list = Vec::new();
                 for item in list {
-                    // Only support literals in Polars is_in for now
-                    if let Expr::Literal(v) = item {
-                        match v {
-                            Value::Number(n) if whole => {
-                                polars_list.push(polars::prelude::AnyValue::Int64(*n as i64))
-                            }
-                            Value::Number(n) => {
-                                polars_list.push(polars::prelude::AnyValue::Float64(*n))
-                            }
-                            Value::String(s) => polars_list
-                                .push(polars::prelude::AnyValue::StringOwned(s.clone().into())),
-                            _ => {
-                                return Err(
-                                    "Only numbers and strings supported in IN list for Polars"
-                                        .to_string(),
-                                )
-                            }
+                    polars_list.push(match item {
+                        Expr::Literal(Value::Number(n)) if whole => {
+                            polars::prelude::AnyValue::Int64(*n as i64)
                         }
-                    } else {
-                        return Err("Only literals supported in IN list for Polars".to_string());
-                    }
+                        Expr::Literal(Value::Number(n)) => polars::prelude::AnyValue::Float64(*n),
+                        Expr::Literal(Value::String(s)) => {
+                            polars::prelude::AnyValue::StringOwned(s.clone().into())
+                        }
+                        _ => return Err("an IN list of numbers and text only".to_string()),
+                    });
                 }
                 let s = polars::prelude::Series::from_any_values("".into(), &polars_list, true)
                     .map_err(|e| e.to_string())?;
@@ -1320,6 +1310,10 @@ impl Expr {
 
                 // 3. Comparisons
                 match op {
+                    // A missing value neither equals nor differs from anything.
+                    Op::Eq | Op::NotEq if l == Value::Null || r == Value::Null => {
+                        return Value::Null;
+                    }
                     Op::Eq => {
                         return Value::Boolean(values_equal(&l, &r));
                     }
@@ -1378,12 +1372,16 @@ impl Expr {
                 if matches!(l, Value::Null) {
                     return Value::Null;
                 }
+                // Nor is it known to be out of a list with an unknown value in it.
+                let mut missed = Value::Boolean(false);
                 for item in list {
-                    if values_equal(&l, &item.eval(row_idx, col_lookup, df)) {
-                        return Value::Boolean(true);
+                    match item.eval(row_idx, col_lookup, df) {
+                        Value::Null => missed = Value::Null,
+                        item if values_equal(&l, &item) => return Value::Boolean(true),
+                        _ => {}
                     }
                 }
-                Value::Boolean(false)
+                missed
             }
             Expr::FunctionCall { name, args } => {
                 let mut evaluated_args: Vec<Value> = args
@@ -2822,6 +2820,52 @@ mod tests {
         assert!(Expr::parse("x in (1, 2) and not frob(y)").is_err());
     }
 
+    /// A missing value neither equals nor differs from anything, another missing one
+    /// included, and a list holding one is as `==` joined with `or`.
+    #[test]
+    fn equality_with_a_missing_value_is_null_on_both_paths() {
+        let (yes, no, null) = (Value::Boolean(true), Value::Boolean(false), Value::Null);
+        // A match; a match beside a NULL; none beside a NULL; none; a missing `x`; all missing.
+        let numbers = frame_of(vec![
+            Series::new(
+                "x".into(),
+                [Some(1.5), Some(1.5), Some(1.5), Some(1.5), None, None],
+            ),
+            Series::new(
+                "a".into(),
+                [Some(1.5), None, None, Some(2.0), Some(1.5), None],
+            ),
+            Series::new(
+                "b".into(),
+                [Some(3.0), Some(1.5), Some(3.0), Some(3.0), Some(3.0), None],
+            ),
+        ]);
+        let text = |v: [Option<&str>; 6]| v.map(|t| t.map(str::to_string)).to_vec();
+        let (p, q, z) = (Some("p"), Some("q"), Some("z"));
+        let texts = frame_of(vec![
+            Series::new("x".into(), text([p, p, p, p, None, None])),
+            Series::new("a".into(), text([p, None, None, q, p, None])),
+            Series::new("b".into(), text([z, p, z, z, z, None])),
+        ]);
+        let any = [&yes, &yes, &null, &no, &null, &null];
+        let none = [&no, &no, &null, &yes, &null, &null];
+        for (df, lookup) in [&numbers, &texts] {
+            for (expr, want) in [
+                ("x == a", [&yes, &null, &null, &no, &null, &null]),
+                ("x != a", [&no, &null, &null, &yes, &null, &null]),
+                ("not (x == a)", [&no, &null, &null, &yes, &null, &null]),
+                ("x == a or x == b", any),
+                ("x in (a, b)", any),
+                ("not (x in (a, b))", none),
+            ] {
+                let parsed = Expr::parse(expr).unwrap();
+                let slow: Vec<Value> = (0..6).map(|row| parsed.eval(row, lookup, df)).collect();
+                assert_eq!(slow.iter().collect::<Vec<_>>(), want, "{expr}, row by row");
+                assert_eq!(vectorised(expr, df), slow, "{expr}, vectorised");
+            }
+        }
+    }
+
     /// A date holds no time of day, so it moves by whole days: a fraction is dropped,
     /// towards zero, forward and back.
     #[test]
@@ -3423,14 +3467,7 @@ mod tests {
                         }
                     }
                 }
-                // Nothing equals, or differs from, a missing value to Polars; row by row
-                // the answer is no, or yes, for any numbers.
-                let rows = if form.contains("==") || form.contains("!=") {
-                    5
-                } else {
-                    6
-                };
-                assert_eq!(vectorised(&expr, &df)[..rows], slow[..rows], "{expr}");
+                assert_eq!(vectorised(&expr, &df), slow, "{expr}");
             }
         }
     }

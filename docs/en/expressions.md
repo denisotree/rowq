@@ -80,6 +80,13 @@ not (status == "closed")
 > than quietly counting as false, so a broken comparison cannot be negated into
 > a confident answer.
 
+A missing value (NULL, an empty CSV field) neither equals nor differs from anything:
+`==`, `!=`, `<`, `>` and `in` with one give NULL, not false. A row select leaves such
+rows out, so `status != "closed"` does not select the rows with no status, and neither
+does `not (status == "closed")`. In the MCP server, `is_empty` selects them. A list in
+`in` works as `==` joined with `or`: a match is true even beside a NULL, no match beside
+one is NULL.
+
 ## Functions
 
 ### Strings
