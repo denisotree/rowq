@@ -372,15 +372,34 @@ fn has_aggregate(e: &Expr) -> bool {
     )
 }
 
-/// `x` as a float over `divisor`, rounded once, as the row-by-row path divides. Polars
-/// turns a division by a constant into a multiplication by its reciprocal, which is off in
-/// the last digit for one value in three.
-fn divided(x: polars::lazy::dsl::Expr, divisor: f64) -> polars::lazy::dsl::Expr {
-    use polars::prelude::{ChunkApply, DataType, Field, IntoColumn};
-    x.cast(DataType::Float64).map(
-        move |c| Ok(c.f64()?.apply_values(|v| v / divisor).into_column()),
-        |_, field| Ok(Field::new(field.name().clone(), DataType::Float64)),
+/// `l / r` as floats, rounded once, as the row-by-row path divides. Polars turns a division
+/// by a single value into a multiplication by its reciprocal, which is off in the last digit
+/// for one value in three; by a column of them it divides.
+fn quotient(l: polars::lazy::dsl::Expr, r: polars::lazy::dsl::Expr) -> polars::lazy::dsl::Expr {
+    use polars::prelude::{ChunkApply, ChunkFullNull, DataType, Field, Float64Chunked, IntoColumn};
+    l.cast(DataType::Float64).map_many(
+        |sides| {
+            let (l, r) = (sides[0].f64()?, sides[1].f64()?);
+            let out = match (r.len(), r.get(0)) {
+                (1, Some(divisor)) => l.apply_values(|v| v / divisor),
+                (1, None) => Float64Chunked::full_null(l.name().clone(), l.len()),
+                _ => l / r,
+            };
+            Ok(out.into_column())
+        },
+        &[r.cast(DataType::Float64)],
+        |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::Float64)),
     )
+}
+
+/// How many ticks of a column of durations make a second.
+fn ticks_per_second(unit: polars::prelude::TimeUnit) -> f64 {
+    use polars::prelude::TimeUnit;
+    match unit {
+        TimeUnit::Nanoseconds => 1e9,
+        TimeUnit::Microseconds => 1e6,
+        TimeUnit::Milliseconds => 1e3,
+    }
 }
 
 /// How many nanoseconds one tick of a date or a datetime is.
@@ -919,15 +938,11 @@ impl Expr {
             Expr::ColumnRef(name) => {
                 let x = crate::data::column_expr(name.as_str());
                 // A length of time is a number of seconds, as a difference of moments is.
-                use polars::prelude::{DataType, TimeUnit};
+                use polars::prelude::DataType;
                 Ok(match schema.and_then(|s| s.get(name.as_str())) {
-                    Some(DataType::Duration(unit)) => divided(
+                    Some(DataType::Duration(unit)) => quotient(
                         x.cast(DataType::Int64),
-                        match unit {
-                            TimeUnit::Nanoseconds => 1e9,
-                            TimeUnit::Microseconds => 1e6,
-                            TimeUnit::Milliseconds => 1e3,
-                        },
+                        polars::lazy::dsl::lit(ticks_per_second(*unit)),
                     ),
                     _ => x,
                 })
@@ -966,10 +981,7 @@ impl Expr {
                     Op::Add => l + r,
                     Op::Sub => l - r,
                     Op::Mul => l * r,
-                    Op::Div => {
-                        l.cast(polars::prelude::DataType::Float64)
-                            / r.cast(polars::prelude::DataType::Float64)
-                    }
+                    Op::Div => quotient(l, r),
                     Op::Eq => l.eq(r),
                     Op::NotEq => l.neq(r),
                     Op::Lt => l.lt(r),
@@ -982,12 +994,13 @@ impl Expr {
             }
             Expr::Not(inner) => Ok(inner.to_polars_expr_with(schema)?.not()),
             Expr::IsNull(inner) => Ok(inner.to_polars_expr_with(schema)?.is_null()),
-            // Dates and datetimes as equalities, each lowered against the column's
-            // own unit: an IN list as a Series holds numbers and text.
+            // An IN list as a Series holds numbers and text. Any other is so many
+            // equalities: a date is lowered against the column's own unit, a column
+            // is compared row by row, and a NULL in it leaves a miss NULL.
             Expr::InList { left, list }
-                if list
+                if !list
                     .iter()
-                    .any(|e| matches!(e, Expr::Literal(Value::Date(_) | Value::Datetime(_)))) =>
+                    .all(|e| matches!(e, Expr::Literal(Value::Number(_) | Value::String(_)))) =>
             {
                 list.iter()
                     .map(|item| {
@@ -1013,27 +1026,16 @@ impl Expr {
                 });
                 let mut polars_list = Vec::new();
                 for item in list {
-                    // Only support literals in Polars is_in for now
-                    if let Expr::Literal(v) = item {
-                        match v {
-                            Value::Number(n) if whole => {
-                                polars_list.push(polars::prelude::AnyValue::Int64(*n as i64))
-                            }
-                            Value::Number(n) => {
-                                polars_list.push(polars::prelude::AnyValue::Float64(*n))
-                            }
-                            Value::String(s) => polars_list
-                                .push(polars::prelude::AnyValue::StringOwned(s.clone().into())),
-                            _ => {
-                                return Err(
-                                    "Only numbers and strings supported in IN list for Polars"
-                                        .to_string(),
-                                )
-                            }
+                    polars_list.push(match item {
+                        Expr::Literal(Value::Number(n)) if whole => {
+                            polars::prelude::AnyValue::Int64(*n as i64)
                         }
-                    } else {
-                        return Err("Only literals supported in IN list for Polars".to_string());
-                    }
+                        Expr::Literal(Value::Number(n)) => polars::prelude::AnyValue::Float64(*n),
+                        Expr::Literal(Value::String(s)) => {
+                            polars::prelude::AnyValue::StringOwned(s.clone().into())
+                        }
+                        _ => return Err("an IN list of numbers and text only".to_string()),
+                    });
                 }
                 let s = polars::prelude::Series::from_any_values("".into(), &polars_list, true)
                     .map_err(|e| e.to_string())?;
@@ -1120,7 +1122,10 @@ impl Expr {
                             let base = args[1]
                                 .to_polars_expr_with(schema)?
                                 .cast(polars::prelude::DataType::Float64);
-                            x.log(polars::lazy::dsl::lit(e)) / base.log(polars::lazy::dsl::lit(e))
+                            quotient(
+                                x.log(polars::lazy::dsl::lit(e)),
+                                base.log(polars::lazy::dsl::lit(e)),
+                            )
                         }
                     }))
                 }
@@ -1247,20 +1252,27 @@ impl Expr {
                 Value::Boolean(inner.eval(row_idx, col_lookup, df) == Value::Null)
             }
             // A text column is text: read by its look, `007` became 7 and `nan` NaN.
-            Expr::ColumnRef(name) => match col_lookup.get(name.as_str()) {
-                Some(&col_idx) if df.is_null_physical(row_idx, col_idx) => Value::Null,
-                Some(&col_idx)
-                    if df
-                        .df
-                        .columns()
-                        .get(col_idx)
-                        .is_some_and(|c| c.dtype() == &polars::prelude::DataType::String) =>
-                {
-                    Value::String(df.get_physical(row_idx, col_idx))
+            Expr::ColumnRef(name) => {
+                use polars::prelude::{AnyValue, DataType};
+                let Some(&col_idx) = col_lookup.get(name.as_str()) else {
+                    return Value::Null;
+                };
+                if df.is_null_physical(row_idx, col_idx) {
+                    return Value::Null;
                 }
-                Some(&col_idx) => infer(&df.get_physical(row_idx, col_idx)),
-                None => Value::Null,
-            },
+                let column = df.df.columns().get(col_idx);
+                match column.map(|c| c.dtype()) {
+                    Some(DataType::String) => Value::String(df.get_physical(row_idx, col_idx)),
+                    // A length of time is a number of seconds; shown, it is `500ms`.
+                    Some(DataType::Duration(_)) => match column.map(|c| c.get(row_idx)) {
+                        Some(Ok(AnyValue::Duration(ticks, unit))) => {
+                            Value::Number(ticks as f64 / ticks_per_second(unit))
+                        }
+                        _ => Value::Null,
+                    },
+                    _ => infer(&df.get_physical(row_idx, col_idx)),
+                }
+            }
             Expr::BinOp { op, left, right } => {
                 let l = left.eval(row_idx, col_lookup, df);
                 let r = right.eval(row_idx, col_lookup, df);
@@ -1320,6 +1332,10 @@ impl Expr {
 
                 // 3. Comparisons
                 match op {
+                    // A missing value neither equals nor differs from anything.
+                    Op::Eq | Op::NotEq if l == Value::Null || r == Value::Null => {
+                        return Value::Null;
+                    }
                     Op::Eq => {
                         return Value::Boolean(values_equal(&l, &r));
                     }
@@ -1378,12 +1394,16 @@ impl Expr {
                 if matches!(l, Value::Null) {
                     return Value::Null;
                 }
+                // Nor is it known to be out of a list with an unknown value in it.
+                let mut missed = Value::Boolean(false);
                 for item in list {
-                    if values_equal(&l, &item.eval(row_idx, col_lookup, df)) {
-                        return Value::Boolean(true);
+                    match item.eval(row_idx, col_lookup, df) {
+                        Value::Null => missed = Value::Null,
+                        item if values_equal(&l, &item) => return Value::Boolean(true),
+                        _ => {}
                     }
                 }
-                Value::Boolean(false)
+                missed
             }
             Expr::FunctionCall { name, args } => {
                 let mut evaluated_args: Vec<Value> = args
@@ -2822,6 +2842,144 @@ mod tests {
         assert!(Expr::parse("x in (1, 2) and not frob(y)").is_err());
     }
 
+    /// Polars multiplies by the reciprocal of a single divisor, a constant or the only row,
+    /// which is off in the last digit for one value in three: `9 / 7 == b` was false.
+    #[test]
+    fn division_is_exact_on_both_paths() {
+        let many: Vec<f64> = (-3_000..6_000).map(f64::from).collect();
+        let fractions: Vec<f64> = (1..3_000).map(|i| f64::from(i) * 0.37).collect();
+        for values in [many, fractions, vec![9.0], vec![5.0], vec![0.1]] {
+            for expr in [
+                "v / 3",
+                "v / 7",
+                "v / 0.1",
+                "v / (0 - 49)",
+                "1 / (v + 0.5)",
+                "v / (v + 0.5)",
+                "(v + 0.5) / 7 + v / 3",
+                "log(abs(v) + 1.5, 7)",
+            ] {
+                let (fast, slow) = on_both_paths(expr, &values);
+                assert_eq!(fast, slow, "{expr} over {} rows", values.len());
+            }
+        }
+        // One row, divided by its own column.
+        for v in [9.0, 0.1, 13.0] {
+            let (df, lookup) = frame_of(vec![
+                Series::new("a".into(), [v]),
+                Series::new("b".into(), [7.0]),
+            ]);
+            let slow = Expr::parse("a / b").unwrap().eval(0, &lookup, &df);
+            assert_eq!(vectorised("a / b", &df), [slow], "{v} / 7");
+        }
+    }
+
+    /// A division inside a group, where a pivot formula runs, is one value for each group,
+    /// and exact there too.
+    #[test]
+    fn division_is_exact_within_a_group() {
+        use polars::prelude::{col, IntoLazy};
+        let n = 3_000;
+        let (df, _) = frame_of(vec![
+            Series::new("g".into(), (0..n).map(|i| i / 2).collect::<Vec<i64>>()),
+            Series::new("v".into(), (0..n).map(|i| i as f64).collect::<Vec<f64>>()),
+        ]);
+        let sum = |g: i64| (4 * g + 1) as f64;
+        type Want<'a> = &'a dyn Fn(i64) -> f64;
+        let wants: [(&str, Want); 4] = [
+            ("sum(v) / 7", &|g| sum(g) / 7.0),
+            ("sum(v) / count(v)", &|g| sum(g) / 2.0),
+            ("sum(v) / max(v)", &|g| sum(g) / (2 * g + 1) as f64),
+            ("sum(v / 7)", &|g| {
+                (2 * g) as f64 / 7.0 + (2 * g + 1) as f64 / 7.0
+            }),
+        ];
+        for (expr, want) in wants {
+            let lowered = Expr::parse(expr)
+                .unwrap()
+                .to_polars_expr_with(Some(df.df.schema().as_ref()))
+                .unwrap();
+            let out = df
+                .df
+                .clone()
+                .lazy()
+                .group_by_stable([col("g")])
+                .agg([lowered.alias("m")])
+                .collect()
+                .unwrap();
+            let got: Vec<Option<f64>> = out.column("m").unwrap().f64().unwrap().iter().collect();
+            let want: Vec<Option<f64>> = (0..n / 2).map(|g| Some(want(g))).collect();
+            assert_eq!(got, want, "{expr}");
+        }
+    }
+
+    /// A missing value neither equals nor differs from anything, another missing one
+    /// included, and a list holding one is as `==` joined with `or`.
+    #[test]
+    fn equality_with_a_missing_value_is_null_on_both_paths() {
+        let (yes, no, null) = (Value::Boolean(true), Value::Boolean(false), Value::Null);
+        // A match; a match beside a NULL; none beside a NULL; none; a missing `x`; all missing.
+        let numbers = frame_of(vec![
+            Series::new(
+                "x".into(),
+                [Some(1.5), Some(1.5), Some(1.5), Some(1.5), None, None],
+            ),
+            Series::new(
+                "a".into(),
+                [Some(1.5), None, None, Some(2.0), Some(1.5), None],
+            ),
+            Series::new(
+                "b".into(),
+                [Some(3.0), Some(1.5), Some(3.0), Some(3.0), Some(3.0), None],
+            ),
+        ]);
+        let text = |v: [Option<&str>; 6]| v.map(|t| t.map(str::to_string)).to_vec();
+        let (p, q, z) = (Some("p"), Some("q"), Some("z"));
+        let texts = frame_of(vec![
+            Series::new("x".into(), text([p, p, p, p, None, None])),
+            Series::new("a".into(), text([p, None, None, q, p, None])),
+            Series::new("b".into(), text([z, p, z, z, z, None])),
+        ]);
+        let any = [&yes, &yes, &null, &no, &null, &null];
+        let none = [&no, &no, &null, &yes, &null, &null];
+        for (df, lookup) in [&numbers, &texts] {
+            for (expr, want) in [
+                ("x == a", [&yes, &null, &null, &no, &null, &null]),
+                ("x != a", [&no, &null, &null, &yes, &null, &null]),
+                ("not (x == a)", [&no, &null, &null, &yes, &null, &null]),
+                ("x == a or x == b", any),
+                ("x in (a, b)", any),
+                ("not (x in (a, b))", none),
+            ] {
+                let parsed = Expr::parse(expr).unwrap();
+                let slow: Vec<Value> = (0..6).map(|row| parsed.eval(row, lookup, df)).collect();
+                assert_eq!(slow.iter().collect::<Vec<_>>(), want, "{expr}, row by row");
+                assert_eq!(vectorised(expr, df), slow, "{expr}, vectorised");
+            }
+        }
+    }
+
+    /// A date holds no time of day, so it moves by whole days: a fraction is dropped,
+    /// towards zero, forward and back.
+    #[test]
+    fn a_date_moves_by_whole_days_on_both_paths() {
+        let (df, lookup) = moments();
+        for (by, days) in [("1.5", 1), ("0.5", 0), ("(0 - 0.5)", 0), ("(0 - 1.5)", -1)] {
+            for (op, sign) in [("+", 1), ("-", -1)] {
+                let want = Value::Date(
+                    temporal::add_days(Date::constant(1970, 1, 1), 20_468 + days * sign).unwrap(),
+                );
+                for d in ["d", "\"2026-01-15\""] {
+                    let plain = Expr::parse(&format!("{d} {op} {by}")).unwrap();
+                    assert_eq!(plain.eval(0, &lookup, &df), want, "{d} {op} {by}");
+                }
+                // A length of time in the formula sends it down the vectorised path.
+                let expr = format!("d {op} ((tu - uu) * 0 + {by})");
+                assert_eq!(vectorised(&expr, &df)[0], want, "{expr}");
+            }
+        }
+    }
+
     /// One number column `v`, and a way to evaluate an expression over it on both paths:
     /// Polars (the one 35M rows go through) and the row-by-row interpreter.
     fn numbers(
@@ -3402,14 +3560,7 @@ mod tests {
                         }
                     }
                 }
-                // Nothing equals, or differs from, a missing value to Polars; row by row
-                // the answer is no, or yes, for any numbers.
-                let rows = if form.contains("==") || form.contains("!=") {
-                    5
-                } else {
-                    6
-                };
-                assert_eq!(vectorised(&expr, &df)[..rows], slow[..rows], "{expr}");
+                assert_eq!(vectorised(&expr, &df), slow, "{expr}");
             }
         }
     }
@@ -3555,7 +3706,7 @@ mod tests {
     /// alone and beside a difference.
     #[test]
     fn a_duration_column_counts_in_seconds() {
-        let (df, _) = moments();
+        let (df, lookup) = moments();
         for (expr, want) in [
             ("k", Value::Number(0.5)),
             ("k / 2", Value::Number(0.25)),
@@ -3569,6 +3720,11 @@ mod tests {
             ("max(k)", Value::Number(0.5)),
         ] {
             assert_eq!(vectorised(expr, &df)[0], want, "{expr}");
+            if !expr.contains("max") {
+                let parsed = Expr::parse(expr).unwrap();
+                let slow: Vec<Value> = (0..6).map(|i| parsed.eval(i, &lookup, &df)).collect();
+                assert_eq!(vectorised(expr, &df), slow, "{expr}, row by row");
+            }
         }
         for (expr, want) in [
             ("uu + k", "2026-01-15 10:30:00.123456"),

@@ -551,7 +551,7 @@ fn a_query_computes_with_a_difference_of_moments() {
         ("text((t - u) * 2)", json!(["1", "20"])),
         ("k / 2", json!([0.25, 2.0])),
         ("k", json!([0.5, 4.0])),
-        ("text(k)", json!(["500ms", "4s"])),
+        ("text(k)", json!(["0.5", "4"])),
         ("t - min(u)", json!([0.5, 10.376544])),
         (
             "u + (t - u)",

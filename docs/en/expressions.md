@@ -40,7 +40,7 @@ In the input prompt, press `Tab` to autocomplete column names.
 | Number | `42`, `3.14`, `-5` |
 | Negation | A leading minus is an expression: `-quantity`, `if(x, a, -b)` |
 | String | `"Engineering"`, `"N/A"` |
-| Date | `2024-01-31` (`YYYY-MM-DD`) |
+| Date | `"2024-01-31"` (`YYYY-MM-DD`), in quotes: without them it is a subtraction |
 
 ## Operators
 
@@ -79,6 +79,13 @@ not (status == "closed")
 > An operand that is not a genuine boolean makes the whole clause null rather
 > than quietly counting as false, so a broken comparison cannot be negated into
 > a confident answer.
+
+A missing value (NULL, an empty CSV field) neither equals nor differs from anything:
+`==`, `!=`, `<`, `>` and `in` with one give NULL, not false. A row select leaves such
+rows out, so `status != "closed"` does not select the rows with no status, and neither
+does `not (status == "closed")`. In the MCP server, `is_empty` selects them. A list in
+`in` works as `==` joined with `or`: a match is true even beside a NULL, no match beside
+one is NULL.
 
 ## Functions
 
@@ -201,7 +208,7 @@ amount / sum(amount)     # this row's share of the table
 
 | Expression | Meaning |
 |------------|---------|
-| `date + n` / `date - n` | Add / subtract `n` **days** |
+| `date + n` / `date - n` | Add / subtract `n` whole **days**; a fraction is dropped, so `+ 1.5` is one day and `+ 0.5` none |
 | `date1 - date2` | Number of **days** between two dates |
 | `datetime + n` / `datetime - n` | Add / subtract `n` **seconds**; a fraction counts to the microsecond |
 | `datetime1 - datetime2` | Number of **seconds** between two datetimes, with the fraction |
@@ -209,7 +216,8 @@ amount / sum(amount)     # this row's share of the table
 
 A difference is a number inside a larger formula too: `(end - start) / 60` is minutes,
 `end - start > 3600` is longer than an hour. A Parquet or Arrow column of durations
-counts in seconds the same way. `min` and `max` of dates are dates, and of datetimes
+counts in seconds the same way, though the table shows `500ms`; a filter of the MCP
+server compares it as seconds too (`{"col": "k", "op": "gt", "value": 0.5}`). `min` and `max` of dates are dates, and of datetimes
 datetimes, so `d - min(d)` is the days since the first one; `mean` of either is a
 datetime.
 
