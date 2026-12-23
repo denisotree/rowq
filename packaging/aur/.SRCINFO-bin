@@ -9,8 +9,8 @@ pkgbase = rowq-bin
 	provides = rowq
 	conflicts = rowq
 	source_x86_64 = rowq-bin-1.1.0-x86_64.tar.gz::https://github.com/denisotree/rowq/releases/download/v1.1.0/rowq-v1.1.0-x86_64-unknown-linux-gnu.tar.gz
-	sha256sums_x86_64 = SKIP
+	sha256sums_x86_64 = f47e5a8b61458ce9ed3f79228ad8091b1edd6fd8f820d7ac9ff6d51ea358e7f0
 	source_aarch64 = rowq-bin-1.1.0-aarch64.tar.gz::https://github.com/denisotree/rowq/releases/download/v1.1.0/rowq-v1.1.0-aarch64-unknown-linux-gnu.tar.gz
-	sha256sums_aarch64 = SKIP
+	sha256sums_aarch64 = a080745a11dcf94921a0fe8186bae8d2d6ca98203ff6412b5366b0d28b6dc799
 
 pkgname = rowq-bin

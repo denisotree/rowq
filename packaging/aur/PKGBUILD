@@ -15,7 +15,7 @@ makedepends=('rust' 'cargo')
 # (lld) cannot read: every symbol of theirs ends up undefined.
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('5597dd9e42697584a84630a3399f83fc01f37596be18f1d1aa5699ed713006e6')
 
 prepare() {
     cd "$pkgname-$pkgver"

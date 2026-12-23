@@ -10,6 +10,6 @@ pkgbase = rowq
 	makedepends = cargo
 	options = !lto
 	source = rowq-1.1.0.tar.gz::https://github.com/denisotree/rowq/archive/refs/tags/v1.1.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = 5597dd9e42697584a84630a3399f83fc01f37596be18f1d1aa5699ed713006e6
 
 pkgname = rowq
