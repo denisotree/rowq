@@ -57,6 +57,9 @@ A text column stays text: `concat(sku, "-", size)` keeps `007` as written. Where
 operation needs a number or a date, text that reads as one is used as one — `sku * 2`,
 `code == 7`, `year(updated_at)` and `updated_at - 7` work on text columns too.
 
+A division by zero is NULL, `0 / 0` included, so `a / b > 5` does not select a row whose
+`b` is 0. In `rowq_calc` it is an error.
+
 ```text
 salary > 90000
 department == "Engineering"
