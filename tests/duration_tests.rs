@@ -10,7 +10,7 @@ use std::path::PathBuf;
 /// moment `t`.
 fn lengths(unit: TimeUnit) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("duration-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let (name, per) = match unit {
