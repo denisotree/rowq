@@ -463,7 +463,7 @@ fn a_projection_reports_the_same_types_as_its_source() {
 #[test]
 fn an_interpreted_filter_reads_a_text_column_as_written() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("filter-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("codes.csv");

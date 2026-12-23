@@ -276,6 +276,8 @@ fn count_literal(e: &Expr) -> Option<u64> {
 /// knows, so that a moment is one wherever it stands. [`moment_type`] adds the unit.
 fn temporal_kind(e: &Expr, schema: Option<&polars::prelude::Schema>) -> Option<Temporal> {
     use polars::prelude::DataType;
+    #[cfg(test)]
+    work::visit();
     let kind = |e: &Expr| temporal_kind(e, schema);
     match e {
         Expr::Literal(Value::Date(_)) => Some(Temporal::Date),
@@ -310,6 +312,25 @@ fn temporal_kind(e: &Expr, schema: Option<&polars::prelude::Schema>) -> Option<T
     }
 }
 
+/// [`output_type`], read off `e` where its form tells: a column, or a cast, which every
+/// moved moment ends with. Polars reads the whole of `e` to answer, so a chain that asked
+/// it at each link would take time by the square of its length. A cast of what cannot run
+/// has a type here; the formula around it fails to run all the same.
+fn type_of(
+    e: &polars::lazy::dsl::Expr,
+    schema: &polars::prelude::Schema,
+) -> Option<polars::prelude::DataType> {
+    use polars::lazy::dsl::{DataTypeExpr, Expr};
+    match e {
+        Expr::Column(name) => schema.get(name).cloned(),
+        Expr::Cast {
+            dtype: DataTypeExpr::Literal(dtype),
+            ..
+        } => Some(dtype.clone()),
+        _ => output_type(e, schema),
+    }
+}
+
 /// The type of `e`, lowered to `lowered`, when it is a date or a datetime.
 fn moment_type(
     e: &Expr,
@@ -322,12 +343,41 @@ fn moment_type(
         return Some(DataType::Date);
     }
     temporal_kind(e, Some(schema))
-        .and_then(|_| output_type(lowered, schema))
+        .and_then(|_| type_of(lowered, schema))
         .filter(|t| matches!(t, DataType::Date | DataType::Datetime(..)))
+}
+
+/// What lowering a formula costs, counted rather than timed: a clock measures the load of
+/// the machine too.
+#[cfg(test)]
+mod work {
+    use std::cell::Cell;
+
+    thread_local! {
+        static VISITS: Cell<usize> = const { Cell::new(0) };
+        static ASKED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// A step into a part of the formula, by any function that walks one.
+    pub fn visit() {
+        VISITS.set(VISITS.get() + 1);
+    }
+
+    /// `e` is handed to Polars, which reads the whole of it.
+    pub fn ask(e: &polars::lazy::dsl::Expr) {
+        ASKED.set(ASKED.get() + e.into_iter().count());
+    }
+
+    /// The steps, and the size of all Polars was handed, since the last call.
+    pub fn take() -> (usize, usize) {
+        (VISITS.take(), ASKED.take())
+    }
 }
 
 /// Whether `found` holds for `e` or any part of it.
 fn any_part(e: &Expr, found: &dyn Fn(&Expr) -> bool) -> bool {
+    #[cfg(test)]
+    work::visit();
     let has = |e: &Expr| any_part(e, found);
     found(e)
         || match e {
@@ -517,9 +567,21 @@ fn moment_arithmetic(
     (right, r): (&Expr, &polars::lazy::dsl::Expr),
     schema: &polars::prelude::Schema,
 ) -> Option<polars::lazy::dsl::Expr> {
-    let moves = |e: &Expr, x: &polars::lazy::dsl::Expr| {
-        (has_elapsed(e, schema) || has_aggregate(left) || has_aggregate(right))
-            && output_type(x, schema).is_some_and(|t| t.is_primitive_numeric())
+    let can_move =
+        |by: &Expr| has_elapsed(by, schema) || has_aggregate(left) || has_aggregate(right);
+    let kind = |e: &Expr| temporal_kind(e, Some(schema)).is_some();
+    // By form first: the types are Polars' to tell, and it reads the whole of a side for one.
+    let possible = match (kind(left), kind(right)) {
+        (true, true) => true,
+        (true, false) => can_move(right),
+        (false, true) => op == Op::Add && can_move(left),
+        (false, false) => false,
+    };
+    if !possible {
+        return None;
+    }
+    let moves = |by: &Expr, x: &polars::lazy::dsl::Expr| {
+        can_move(by) && type_of(x, schema).is_some_and(|t| t.is_primitive_numeric())
     };
     match (moment_type(left, l, schema), moment_type(right, r, schema)) {
         (Some(lt), Some(rt)) if op == Op::Sub => {
@@ -595,6 +657,8 @@ pub(crate) fn output_type(
     e: &polars::lazy::dsl::Expr,
     schema: &polars::prelude::Schema,
 ) -> Option<polars::prelude::DataType> {
+    #[cfg(test)]
+    work::ask(e);
     let out =
         polars::prelude::IntoLazy::lazy(polars::prelude::DataFrame::empty_with_schema(schema))
             .select([e.clone().alias("__out")])
@@ -934,6 +998,8 @@ impl Expr {
         &self,
         schema: Option<&polars::prelude::Schema>,
     ) -> Result<polars::lazy::dsl::Expr, String> {
+        #[cfg(test)]
+        work::visit();
         match self {
             Expr::ColumnRef(name) => {
                 let x = crate::data::column_expr(name.as_str());
@@ -2221,6 +2287,22 @@ impl Parser {
 
 // ── Tokenizer ───────────────────────────────────────────────────────────────────
 
+/// `YYYY-MM-DD` at the start of `chars`, by its form alone. As numbers it is a subtraction,
+/// and a column of dates compared with one is NULL in every row; read as a date it would
+/// change what `2024-10-31` has meant.
+fn bare_date(chars: &[char]) -> Option<String> {
+    let form = "dddd-dd-dd";
+    let date = chars.get(..form.len())?;
+    let fits = date.iter().zip(form.chars()).all(|(c, f)| match f {
+        'd' => c.is_ascii_digit(),
+        _ => *c == f,
+    });
+    let ends = !chars
+        .get(form.len())
+        .is_some_and(|c| c.is_ascii_digit() || *c == '.');
+    (fits && ends).then(|| date.iter().collect())
+}
+
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
     let chars: Vec<char> = input.chars().collect();
@@ -2335,6 +2417,12 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 let start = i;
                 while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
                     i += 1;
+                }
+                if let Some(date) = bare_date(&chars[start..]) {
+                    return Err(format!(
+                        "A date is written in quotes: \"{date}\". To subtract numbers, put \
+                         spaces around the minus signs"
+                    ));
                 }
                 let num_str: String = chars[start..i].iter().collect();
                 let num: f64 = num_str
@@ -2503,6 +2591,49 @@ mod tests {
 
         let expr2 = Expr::parse("if(0 > 1, 'yes', 'no')").unwrap();
         assert_eq!(expr2.eval(0, &lookup, &df), Value::String("no".to_string()));
+    }
+
+    /// `2026-01-01` would be 2024, and a date compared with it NULL in every row.
+    #[test]
+    fn a_date_without_quotes_is_refused() {
+        for (expr, date) in [
+            ("d > 2026-01-01", "2026-01-01"),
+            ("d>2024-10-31", "2024-10-31"),
+            ("if(d == 2026-02-30, 1, 0)", "2026-02-30"),
+            ("d in (\"2025-01-01\", 2026-01-01)", "2026-01-01"),
+            ("t < 2026-01-01T10:00:00", "2026-01-01"),
+        ] {
+            let err = Expr::parse(expr).unwrap_err();
+            assert!(err.contains(&format!("\"{date}\"")), "{expr}: {err}");
+            assert!(err.contains("quotes"), "{expr}: {err}");
+        }
+    }
+
+    /// Only the form of a date is refused: a subtraction is one with spaces, and with any
+    /// other number of digits.
+    #[test]
+    fn a_subtraction_of_numbers_is_still_one() {
+        let df = mock_int_df(vec![vec![5]], vec!["a"]);
+        let lookup = HashMap::from([("a", 0)]);
+        for (expr, want) in [
+            ("2024 - 10 - 31", 1983.0),
+            ("2024 -10 -31", 1983.0),
+            ("2024-1-1", 2022.0),
+            ("12024-10-31", 11983.0),
+            ("2024-10-310", 1704.0),
+            ("2024-10-31.5", 1982.5),
+            ("0.2024-10-31", -40.7976),
+            ("2024-10", 2014.0),
+            ("a-10-10", -15.0),
+        ] {
+            let Value::Number(got) = Expr::parse(expr).unwrap().eval(0, &lookup, &df) else {
+                panic!("{expr} is not a number");
+            };
+            assert!((got - want).abs() < 1e-9, "{expr}: {got}");
+        }
+        for quoted in ["d > \"2026-01-01\"", "d > '2026-01-01'", "`2026-01-01` > 1"] {
+            assert!(Expr::parse(quoted).is_ok(), "{quoted}");
+        }
     }
 
     #[test]
@@ -3775,27 +3906,49 @@ mod tests {
             .is_ok());
     }
 
-    /// A long formula lowers soon:
-    /// what type its parts have is asked only where a moment can be.
+    /// What lowering costs grows with the length of a formula, not by a power of it: what
+    /// type its parts have is asked of Polars only where a moment can be, and not where it
+    /// is plain to see.
     #[test]
     fn a_long_chain_of_differences_lowers_quickly() {
+        let chains = [
+            ("tu", " + (tm - um)"),
+            ("tu - uu", " - (tm - um)"),
+            ("tu - uu", " - 1"),
+            ("tu", " + 1"),
+        ];
+        let lower = |(start, link): (&str, &str), links: usize| {
+            let (df, _) = moments();
+            Expr::parse(&format!("{start}{}", link.repeat(links)))
+                .unwrap()
+                .to_polars_expr_with(Some(df.df.schema().as_ref()))
+                .unwrap()
+        };
+        // Short chains first: work that doubles with each link would never finish a long one.
+        for chain in chains {
+            let cost = |links| {
+                work::take();
+                let size = lower(chain, links).into_iter().count();
+                let (visits, asked) = work::take();
+                (visits, size + asked)
+            };
+            let ((visits, handed), (visits_twice, handed_twice)) = (cost(8), cost(16));
+            assert!(
+                handed_twice < handed * 3,
+                "{chain:?}: Polars reads {handed} parts for 8 links, {handed_twice} for 16"
+            );
+            // Each link may look down the whole chain, which makes it four times.
+            assert!(
+                visits_twice < visits * 5,
+                "{chain:?}: {visits} steps for 8 links, {visits_twice} for 16"
+            );
+        }
         std::thread::Builder::new()
             .stack_size(256 << 20)
-            .spawn(|| {
-                let (df, _) = moments();
-                let started = std::time::Instant::now();
-                for expr in [
-                    format!("tu{}", " + (tm - um)".repeat(150)),
-                    format!("tu - uu{}", " - (tm - um)".repeat(900)),
-                    format!("tu - uu{}", " - 1".repeat(900)),
-                ] {
-                    let lowered = Expr::parse(&expr)
-                        .unwrap()
-                        .to_polars_expr_with(Some(df.df.schema().as_ref()));
-                    assert!(lowered.is_ok());
+            .spawn(move || {
+                for chain in chains {
+                    let _ = lower(chain, 900);
                 }
-                let took = started.elapsed();
-                assert!(took.as_secs() < 10, "{took:?}");
             })
             .unwrap()
             .join()

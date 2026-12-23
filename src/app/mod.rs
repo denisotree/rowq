@@ -3171,7 +3171,7 @@ mod async_open_tests {
 
     fn dir() -> std::path::PathBuf {
         let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tmp")
+            .join(".tmp")
             .join("async-open-tests");
         std::fs::create_dir_all(&d).unwrap();
         d

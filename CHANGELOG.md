@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a column was converted to Datetime.
 - In the library, `Value::Date` and `Value::Datetime` hold jiff's `civil::Date` and
   `civil::DateTime`, and `data::DATETIME_FORMATS` is gone.
+- A date in a formula without quotes, `d > 2026-01-01`, is refused, and the message says to
+  quote it. It was read as a subtraction, 2024, and gave NULL in every row. To subtract
+  such numbers, write spaces: `2024 - 10 - 31`.
 
 ### Fixed
 
@@ -56,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Docs
 
 - `date + n` counts whole days: a fraction is dropped.
-- A date in a formula is written in quotes: `2024-01-31` is a subtraction.
+- A date in a formula is written in quotes.
 - What `==`, `!=` and `in` answer for a missing value.
 
 ## [1.0.5] - 2026-12-08

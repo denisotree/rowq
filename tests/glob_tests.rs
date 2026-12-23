@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 fn dir() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("glob-tests");
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -69,7 +69,7 @@ fn a_pattern_reads_every_file_it_matches() {
     assert_eq!(out["rows"], again["rows"], "a pattern is not a coin toss");
 
     // A relative pattern answers the same as the absolute one.
-    let (err, relative) = rows(&mut server, "tmp/glob-tests/csvs/**/*.csv");
+    let (err, relative) = rows(&mut server, ".tmp/glob-tests/csvs/**/*.csv");
     assert!(!err, "{}", relative);
     assert_eq!(relative["rows"], out["rows"]);
 }
@@ -77,7 +77,7 @@ fn a_pattern_reads_every_file_it_matches() {
 #[test]
 fn a_pattern_that_matches_nothing_says_so() {
     let mut server = Server::new();
-    let (err, out) = rows(&mut server, "tmp/glob-tests/csvs/nothing-*.csv");
+    let (err, out) = rows(&mut server, ".tmp/glob-tests/csvs/nothing-*.csv");
     assert!(err);
     // Not "No such file": the pattern is fine and nothing matched it, and the two call
     // for different next moves.

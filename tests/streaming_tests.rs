@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 fn dir() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("streaming-tests");
     std::fs::create_dir_all(&dir).unwrap();
     dir

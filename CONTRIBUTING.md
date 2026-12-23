@@ -86,6 +86,9 @@ cargo test --test data_tests        # single test file
 cargo test histogram                # tests matching a pattern
 ```
 
+Tests write only to the project's `.tmp`, which git ignores. `.cargo/config.toml` starts
+each test binary with a system scratch directory there too, on macOS and Linux.
+
 ## Performance note
 
 The app uses Polars LazyFrame for filtering and aggregation. When adding new data transformations, prefer `.lazy()` + `.collect()` over iterating rows manually.

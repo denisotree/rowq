@@ -1,0 +1,4 @@
+# How `cargo test` and `cargo run` start what they built; builds and the installed program
+# are not touched.
+[target.'cfg(unix)']
+runner = ".cargo/run-tests-in-scratch.sh"

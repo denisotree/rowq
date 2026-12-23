@@ -36,7 +36,7 @@ fn a_quoted_program_keeps_its_spaces() {
 /// An unquoted path that names a real file is one program, spaces and all.
 #[test]
 fn an_existing_path_with_spaces_is_one_program() {
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("my editor");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".tmp/editor-tests/my editor");
     std::fs::create_dir_all(&dir).unwrap();
     let exe = dir.join("ed it");
     std::fs::write(&exe, "").unwrap();

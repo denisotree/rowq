@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 fn tmp(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("excel-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
