@@ -9,7 +9,7 @@ Try `gh run rerun <run-id> --failed` first; come here when that keeps failing.
 
 ## Steps
 
-The tag is pushed, and its own `release.yml` has `workflow_dispatch` (tags up to v1.0.5 do not).
+The tag is pushed, and its own `release.yml` has `workflow_dispatch` (tags up to v1.1.0 do not).
 
 1. Stop the run the tag started, and wait until it has ended. Never rerun it afterwards: it
    would replace the published files with others.
