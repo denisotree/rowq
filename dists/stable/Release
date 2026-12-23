@@ -1,0 +1,27 @@
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Wed, 23 Dec 2026 20:58:57 +0000
+Label: rowq
+Origin: rowq
+Suite: stable
+MD5Sum:
+ f3e5d0278954d5d62865a5127b8078cb             4077 main/binary-amd64/Packages
+ 2c427736a207963ecf200ee923f2164a             1272 main/binary-amd64/Packages.gz
+ cdb67380900e5d803eb20351499b8d9b             4077 main/binary-arm64/Packages
+ ad836338bd9fcf957362d664ce9b4f8a             1269 main/binary-arm64/Packages.gz
+SHA1:
+ 23bb56c4dae0ecba8f1456db63b3270063fe42df             4077 main/binary-amd64/Packages
+ cb3c64cde66d79b9138534e7211249cca408d6f5             1272 main/binary-amd64/Packages.gz
+ e13027c9a0d26620b938452caa4be1ac9f50ac79             4077 main/binary-arm64/Packages
+ 2ed9d31308b3c2836b8feb4857d675ebf48b4fe8             1269 main/binary-arm64/Packages.gz
+SHA256:
+ ffe7dd8b5ed51a8d1363f1e2ae0f18c546256e1242ce4ac4338659ea40729d21             4077 main/binary-amd64/Packages
+ 855925037e4402eec7c23088576021c17321bf1bf333af7f0dac35bd55db6e2d             1272 main/binary-amd64/Packages.gz
+ d444504e293f1eb7451c3d731b77fbbb7701ffd56dd434bcbc97376f7f25d833             4077 main/binary-arm64/Packages
+ 8d47b00d58df4c67c2c60ff60361ea61921335b239841b94b89487a16deb58f9             1269 main/binary-arm64/Packages.gz
+SHA512:
+ df3a573403d6dcf2c38b85fd9522f84b46fde8cec01cd7f6943bd6a9ed35bccafae516842d75cc0e6f100c56a70d8b1afec55ed876319062dc5172eb2fd9a131             4077 main/binary-amd64/Packages
+ 4ebbc766b8ef58191e1079e7997d47e73d88244db6e955d2ea7227951ee600903854ec2b74846c1a3097a9993c315fde576c05090a6b03650c647ce8eeacaa3d             1272 main/binary-amd64/Packages.gz
+ 0731cfa712e74ac8b188a22976fe240d5290efc6da80ed793e066afc726755590505180463c2f56f3c8e5122ecdcca4566a9777cc277585b623aad8a1c154f0e             4077 main/binary-arm64/Packages
+ d2050d17f371d9e55e08ac23874239f4ba2085ea8b04a2aaa0b655f21032e7b0dc919251d7e90c4cf963c3fcbae34fb2357f918f18cadf0b86cff41289a67c19             1269 main/binary-arm64/Packages.gz
