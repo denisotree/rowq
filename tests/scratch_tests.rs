@@ -92,20 +92,25 @@ fn the_runner_leaves_the_program_alone_and_cleans_up_after_a_test() {
 #[cfg(unix)]
 #[test]
 fn the_runner_never_takes_a_directory_that_is_there() {
+    // A copy of the runner in a project of its own: the real one may hold such a directory.
+    let project = tempfile::tempdir().unwrap();
+    let runner = project.path().join(".cargo/run-tests-in-scratch.sh");
+    std::fs::create_dir(project.path().join(".cargo")).unwrap();
+    std::fs::copy(root().join(".cargo/run-tests-in-scratch.sh"), &runner).unwrap();
     let out = std::process::Command::new("sh")
         .arg("-c")
         // `exec` keeps the process number, so the runner has the one in the name.
         .arg(
             "left=\"$0/.tmp/test-run.$$\"; mkdir -p \"$left\" && echo old > \"$left/kept\" && \
-             echo \"$left\" && exec \"$0/.cargo/run-tests-in-scratch.sh\" sh -c 'echo \"$TMPDIR\"'",
+             echo \"$left\" && exec \"$1\" sh -c 'echo \"$TMPDIR\"'",
         )
-        .arg(root())
+        .arg(project.path())
+        .arg(&runner)
         .output()
         .unwrap();
     let out = String::from_utf8(out.stdout).unwrap();
     let (left, used) = out.trim_end().split_once('\n').unwrap();
     let kept = std::fs::read_to_string(Path::new(left).join("kept"));
-    let _ = std::fs::remove_dir_all(left);
-    assert_ne!(left, used);
     assert_eq!(kept.unwrap(), "old\n");
+    assert_ne!(left, used);
 }
