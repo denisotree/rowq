@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
 ### Changed
 
 - The bundled SQLite is updated to 3.55.0 (rusqlite 0.44). Renaming a column that a view
@@ -1659,7 +1661,8 @@ versions follow 1.{update}.{patch}: a feature update raises the middle number, a
 - Non-English keyboard remapping
 - Three binary aliases: `tuitab`, `ttab`, `tt`
 
-[Unreleased]: https://github.com/denisotree/rowq/compare/v1.0.5...HEAD
+[Unreleased]: https://github.com/denisotree/rowq/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/denisotree/rowq/compare/v1.0.5...v1.1.0
 [1.0.5]: https://github.com/denisotree/rowq/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/denisotree/rowq/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/denisotree/rowq/compare/v1.0.2...v1.0.3
