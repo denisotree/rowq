@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `d - min(d)` was NULL. A number moves them as it moves a column: `t > max(t) - 3600`
   keeps the last hour.
 - Row by row, a date less a datetime is in seconds; it was NULL.
+- MCP: `rowq_calc` refuses a date without quotes, `2026-01-01`, as formulas do; it answered
+  2024. `2026 - 01 - 01`, with spaces, is still a subtraction.
 - `==` and `!=` with a missing value give NULL row by row, as they did vectorised: a row
   select `x != 1` took the rows with no `x` or left them, by which way the formula ran.
   `in` with a missing value in its list and no match gives NULL too.

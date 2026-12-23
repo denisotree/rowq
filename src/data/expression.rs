@@ -2289,20 +2289,30 @@ impl Parser {
 
 // ── Tokenizer ───────────────────────────────────────────────────────────────────
 
-/// `YYYY-MM-DD` at the start of `chars`, by its form alone. As numbers it is a subtraction,
-/// and a column of dates compared with one is NULL in every row; read as a date it would
-/// change what `2024-10-31` has meant.
-fn bare_date(chars: &[char]) -> Option<String> {
+/// Refuse `YYYY-MM-DD` at the start of `chars`, by its form alone. As numbers it is a
+/// subtraction, and a column of dates compared with one is NULL in every row; read as a date
+/// it would change what `2024-10-31` has meant. `rowq_calc` asks here too, and it subtracts
+/// with the typographic minus as well.
+pub(crate) fn refuse_bare_date(chars: &[char]) -> Result<(), String> {
     let form = "dddd-dd-dd";
-    let date = chars.get(..form.len())?;
+    let Some(date) = chars.get(..form.len()) else {
+        return Ok(());
+    };
     let fits = date.iter().zip(form.chars()).all(|(c, f)| match f {
         'd' => c.is_ascii_digit(),
-        _ => *c == f,
+        _ => matches!(c, '-' | '−'),
     });
     let ends = !chars
         .get(form.len())
         .is_some_and(|c| c.is_ascii_digit() || *c == '.');
-    (fits && ends).then(|| date.iter().collect())
+    if !(fits && ends) {
+        return Ok(());
+    }
+    let date = date.iter().collect::<String>().replace('−', "-");
+    Err(format!(
+        "A date is written in quotes: \"{date}\". To subtract numbers, put spaces around the \
+         minus signs"
+    ))
 }
 
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
@@ -2420,12 +2430,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
                     i += 1;
                 }
-                if let Some(date) = bare_date(&chars[start..]) {
-                    return Err(format!(
-                        "A date is written in quotes: \"{date}\". To subtract numbers, put \
-                         spaces around the minus signs"
-                    ));
-                }
+                refuse_bare_date(&chars[start..])?;
                 let num_str: String = chars[start..i].iter().collect();
                 let num: f64 = num_str
                     .parse()

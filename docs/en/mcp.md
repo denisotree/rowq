@@ -292,6 +292,10 @@ A mistake names the step and says what is wrong: `b (a + c): unknown name 'c' â€
 earlier steps: a`, `division by zero`, `'=' is not an operator here: compare with
 '=='`. A step name cannot shadow a function or a constant.
 
+There are no dates here: `2026-01-01` is refused, as in a [table formula](expressions.md),
+not computed as 2024. A subtraction of such numbers has spaces: `2026 - 01 - 01`. Dates
+are computed by `rowq_query`.
+
 ## Files larger than memory
 
 A CSV, TSV, Parquet, Arrow or JSONL file â€” a `.json` that holds JSON Lines counts,
