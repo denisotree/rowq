@@ -14,7 +14,7 @@ const USERS: &str = "CREATE TABLE users (id INTEGER, name TEXT);
 
 fn dir() -> PathBuf {
     let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("reload-tests");
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -257,7 +257,7 @@ fn reloading_an_excel_sheet_rereads_that_sheet() {
     assert_eq!(cols(&app), ["two"]);
 }
 
-/// An empty directory under `tmp/reload-tests`.
+/// An empty directory under `.tmp/reload-tests`.
 fn fresh_dir(name: &str) -> PathBuf {
     let d = dir().join(name);
     let _ = std::fs::remove_dir_all(&d);

@@ -13,7 +13,7 @@ fn wide() -> PathBuf {
 
 fn write_wide() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("unpivot-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("rps-by-country.csv");

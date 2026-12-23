@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 fn csv(name: &str, text: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("null-values-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 fn fixture(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-write-ui-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
@@ -591,7 +591,7 @@ fn a_rebuild_is_announced_before_the_user_confirms_it() {
 
 fn missing(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-create-ui-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
@@ -1168,7 +1168,7 @@ fn a_row_added_in_the_middle_stays_there_when_the_sort_is_reset() {
 #[test]
 fn a_plan_past_the_display_cap_says_how_many_it_is_not_showing() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-write-ui-tests")
         .join("display-cap.sqlite");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1437,7 +1437,7 @@ fn a_table_from_a_database_without_an_extension_saves_back_into_it() {
 #[test]
 fn a_table_created_from_a_typed_sheet_forgets_the_type() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-write-ui-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("typed.dat");
@@ -1465,7 +1465,7 @@ fn a_table_created_from_a_typed_sheet_forgets_the_type() {
 #[test]
 fn reloading_a_table_created_by_saving_rereads_it() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-write-ui-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("created.csv");
@@ -1500,7 +1500,7 @@ fn reloading_a_table_created_by_saving_rereads_it() {
 fn reloading_search_results_saved_as_a_table_rereads_the_table() {
     use rowq::types::Action;
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-write-ui-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("hits.json");
@@ -1546,7 +1546,7 @@ fn reloading_search_results_saved_as_a_table_rereads_the_table() {
 #[test]
 fn a_table_created_from_an_epoch_column_holds_its_integers() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-write-ui-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("events-epoch.csv");

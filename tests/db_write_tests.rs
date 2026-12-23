@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// Scratch directory for fixtures.  Deliberately inside the project, not `$TMPDIR`.
 fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("db-write-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);

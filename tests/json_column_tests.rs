@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 fn tmp(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("json-column-tests");
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)

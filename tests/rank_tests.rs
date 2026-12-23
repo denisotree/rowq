@@ -182,7 +182,7 @@ fn the_tests_refuse_what_they_cannot_read() {
 
 fn csv(name: &str, text: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("rank-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
@@ -517,7 +517,7 @@ fn ks2_refuses_an_exact_p_it_cannot_give() {
 fn a_list_leaves_out_values_that_are_not_finite() {
     use polars::prelude::*;
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("rank-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("not-finite.parquet");

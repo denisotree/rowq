@@ -13,7 +13,7 @@ fn responses() -> PathBuf {
 
 fn write_responses() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("conditional-agg-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("responses.csv");

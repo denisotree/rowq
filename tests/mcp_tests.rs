@@ -11,9 +11,9 @@ use std::path::PathBuf;
 
 fn tmp(name: &str) -> PathBuf {
     // Not the system temp dir: test output belongs to the project, under the
-    // gitignored tmp/ directory.
+    // gitignored .tmp/ directory.
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("mcp-tests");
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)

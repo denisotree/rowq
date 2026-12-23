@@ -9,7 +9,7 @@ use std::path::PathBuf;
 /// Inside the project, never the system temp dir.
 fn tmp(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("epoch-tests");
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
@@ -333,7 +333,7 @@ fn an_epoch_past_2262_saves_back_as_its_integer() {
         ("expires_ts", "9999999999999"),
     ] {
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tmp")
+            .join(".tmp")
             .join("epoch-tests");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("{}.csv", name));

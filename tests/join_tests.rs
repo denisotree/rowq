@@ -571,7 +571,7 @@ fn diff_refuses_when_only_the_right_table_has_the_right_hand_name() {
 #[test]
 fn join_from_a_browser_file_does_not_offer_the_file_itself() {
     let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("join-tests")
         .join("browse-siblings");
     let _ = std::fs::remove_dir_all(&base);

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 fn now_and_today_read_the_utc_clock() {
     std::env::set_var("TZ", "Pacific/Kiritimati"); // UTC+14
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("clock-tests");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("one.csv");

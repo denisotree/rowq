@@ -12,7 +12,7 @@ fn fixture(name: &str) -> PathBuf {
 
 fn out(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tmp")
+        .join(".tmp")
         .join("doc-tests");
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
