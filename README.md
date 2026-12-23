@@ -198,7 +198,7 @@ sudo apt update && sudo apt install rowq
 
 ### Pre-built binaries
 
-Grab a tarball for your platform (Linux / macOS, x86_64 / aarch64) from the
+Grab a tarball for your platform (Linux / macOS 11 or newer, x86_64 / aarch64) from the
 [Releases page](https://github.com/denisotree/rowq/releases).
 
 <details>

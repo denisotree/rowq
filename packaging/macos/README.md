@@ -47,9 +47,15 @@ If step 4 stops before "Publishing", the release is still a draft: run it again.
 holds when the upload was cut short and the draft lost its `SHA256SUMS`: the Linux files are
 checked against the hashes GitHub reports.
 
+## Which macOS the binaries run on
+
+macOS 11 and newer, on both processors: `MACOSX_DEPLOYMENT_TARGET` in `release.yml` and in
+`release.sh`. `check.sh` runs after each build, here and on GitHub, and refuses a binary whose
+C or C++ was built for a newer macOS: it would name macOS 11 and not start there.
+
 ## What it needs
 
-Xcode or its command line tools, rustup, Rosetta (the Intel binary is started to check it) and
-`gh`, signed in with write access to the repository.
+Xcode or its command line tools, rustup, `jq`, Rosetta (the Intel binary is started to check it)
+and `gh`, signed in with write access to the repository.
 
 `tests/release_workflow_tests.rs` keeps the script and `release.yml` in step.
