@@ -43,7 +43,7 @@ rmp-serde = "1"
 arboard = { version = "3", default-features = false }
 polars = { version = "0.55", default-features = false, features = ["csv", "lazy", "dtype-date", "dtype-datetime", "strings", "parquet", "ipc", "serde", "pivot", "is_in", "regex", "rank", "cum_agg", "diagonal_concat", "semi_anti_join", "abs", "round_series", "log", "temporal", "extract_jsonpath", "dtype-struct", "dtype-decimal", "json", "streaming", "concat_str"] }
 libc = "0.2"
-calamine = "0.40"
+calamine = "0.41"
 glob = "0.3"
 rusqlite = { version = "0.44", features = ["bundled"] }
 # Without duckdb's default features: its `download-lib` makes the build script fetch a
